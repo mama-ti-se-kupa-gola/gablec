@@ -1,0 +1,46 @@
+name: Objavi APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Link na APK (počinje s https://expo.dev/artifacts/)"
+        required: true
+      verzija:
+        description: "Verzija, npr. 1.0.0"
+        required: true
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  objava:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Preuzmi APK s Expoa i objavi ga
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Unos čitamo iz datoteke događaja, da se link ne ispiše u javnom zapisu
+          URL=$(jq -r '.inputs.apk_url' "$GITHUB_EVENT_PATH")
+          VERZIJA=$(jq -r '.inputs.verzija' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$URL"
+          case "$URL" in
+            https://expo.dev/artifacts/*) ;;
+            *) echo "Link mora počinjati s https://expo.dev/artifacts/ (ne link stranice builda)."; exit 1 ;;
+          esac
+          if ! printf '%s' "$VERZIJA" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Verzija mora biti oblika 1.0.0"; exit 1
+          fi
+          DATOTEKA="M-cal-$VERZIJA.apk"
+          curl -sSfL -o "$DATOTEKA" "$URL"
+          if [ "$(head -c 2 "$DATOTEKA")" != "PK" ]; then
+            echo "Preuzeta datoteka nije APK."; exit 1
+          fi
+          ls -lh "$DATOTEKA"
+          gh release create "v$VERZIJA" "$DATOTEKA" \
+            --title "M-cal $VERZIJA" \
+            --notes "Preuzmi M-cal-$VERZIJA.apk i otvori ga na Android mobitelu."
