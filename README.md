@@ -1,56 +1,52 @@
-# Welcome to your Expo app 👋
+# M-cal
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Neslužbena Android aplikacija koja prikazuje kalorije i makronutrijente jela iz Studentskog restorana Varaždin.
 
-## Get started
+## Značajke
 
-1. Install dependencies
+- Popis svih jela iz menze s kalorijama i makronutrijentima (proteini, ugljikohidrati, masti)
+- Današnji i sutrašnji jelovnik s izračunatim kalorijama za svaki meni
+- Oznaka pouzdanosti za svako jelo: izračunato iz normativa, nepotpun normativ ili gruba procjena
+- Opcionalni kalorijski dnevnik s dnevnim ciljem, povezan s jelima i jelovnikom
+- Dodavanje i brisanje vlastitih jela te ručni unos
+- Radi i bez interneta (zadnji dohvaćeni jelovnik ostaje spremljen)
 
-   ```bash
-   npm install
-   ```
+## Preuzimanje
 
-2. Start the app
+Najnovija verzija: **[Releases](https://github.com/mama-ti-se-kupa-gola/m-cal/releases/latest)**
 
-   ```bash
-   npx expo start
-   ```
+1. Na mobitelu preuzmi datoteku `M-cal-x.x.x.apk`
+2. Otvori je i, ako Android pita, dopusti instalaciju iz tog preglednika ili upravitelja datoteka
+3. Ako Play Protect upozori na nepoznatu aplikaciju, odaberi *Više detalja → Ipak instaliraj*
 
-In the output, you'll find options to open the app in a
+Za ažuriranje samo instaliraj novu verziju preko stare. Podaci iz dnevnika ostaju.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Aplikacija je trenutno dostupna samo za Android.
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Odakle su podaci
 
-## Get a fresh project
+Menza ne objavljuje nutritivne vrijednosti, pa ih aplikacija izračunava iz normativa jela (sastojci i gramaže po porciji) i prosječnih nutritivnih vrijednosti namirnica. Normativi su izvučeni iz menzinog AI asistenta „Jelica“. Jelovnik se čita s javne web stranice menze.
 
-When you're ready, run:
+## Privatnost
 
-```bash
-npm run reset-project
-```
+- Nema reklama ni praćenja
+- Aplikacija ne prikuplja i ne šalje nikakve podatke
+- Dnevnik i vlastita jela spremaju se samo na tvom mobitelu
+- Jedina veza s internetom je dohvat jelovnika s web stranice menze
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Napomena
 
-### Other setup steps
+M-cal nije službena aplikacija i nije povezana sa Studentskim centrom ni Studentskim restoranom Varaždin. Sve vrijednosti su procjene: stvarne kalorije ovise o pripremi i veličini porcije. Aplikacija nije medicinski savjet.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Za developere
 
-## Learn more
+Aplikacija je napravljena u [Expo](https://expo.dev) / React Native.
 
-To learn more about developing your project with Expo, look at the following resources:
+    npm install
+    npx expo start
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+APK se radi s `npx eas-cli build -p android --profile apk`.
 
-## Join the community
+## Licenca
 
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Kod je pod [MIT licencom](LICENSE).
