@@ -1,22 +1,30 @@
 import { Href, Redirect } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, Platform, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, BackHandler, Easing, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 import { Dnevnik } from '../components/Dnevnik';
+import { Icon, IconName } from '../components/Icon';
 import { JelovnikEkran } from '../components/JelovnikEkran';
 import { MenzaLista } from '../components/MenzaLista';
 import { PostavkeEkran } from '../components/PostavkeEkran';
-import { KlizniSegmenti, LadicaKontekst } from '../components/kontrole';
+import { LadicaKontekst, T, useHaptika } from '../components/kontrole';
 import { useStore } from '../lib/store';
-import { COLORS } from '../lib/theme';
+import { COLORS as c } from '../lib/theme';
 
-// Početni ekran s donjom trakom za tabove (dolje su pod palcem).
+// Početni ekran s donjom trakom za tabove (kao u Postu: ikona i natpis, a iza aktivne ikone
+// mjehurić koji klizne do odabranog taba).
 //  - "Samo menza": Jela, Jelovnik, Postavke
 //  - "Menza + dnevnik": Dnevnik, Jela, Jelovnik, Postavke
 
 type Tab = 'dnevnik' | 'jela' | 'jelovnik' | 'postavke';
 
-const NAZIVI: Record<Tab, string> = { dnevnik: 'Dnevnik', jela: 'Jela', jelovnik: 'Jelovnik', postavke: 'Postavke' };
+const META: Record<Tab, { label: string; icon: IconName }> = {
+  dnevnik: { label: 'Dnevnik', icon: 'calendar' },
+  jela: { label: 'Jela', icon: 'fork' },
+  jelovnik: { label: 'Jelovnik', icon: 'menu' },
+  postavke: { label: 'Postavke', icon: 'gear' },
+};
 
 export default function Pocetna() {
   const { ucitano, state } = useStore();
@@ -32,7 +40,7 @@ export default function Pocetna() {
   const tab: Tab = odabrani && tabovi.includes(odabrani) ? odabrani : tabovi[0];
 
   // Ekrani tabova ostaju učitani i nakon što odeš s njih, pa prebacivanje ne mora ponovno
-  // crtati cijeli ekran (to je usred animacije mjehurića izazivalo zapinjanje).
+  // crtati cijeli ekran (to bi usred animacije mjehurića izazivalo zapinjanje).
   // Kratko nakon pokretanja učitamo i ostale tabove, dok korisnik još ništa ne dira.
   const [posjeceni, setPosjeceni] = useState<Tab[]>([]);
   const [sviUcitani, setSviUcitani] = useState(false);
@@ -64,7 +72,7 @@ export default function Pocetna() {
   if (!ucitano) {
     return (
       <View style={s.centar}>
-        <ActivityIndicator size="large" color={COLORS.accent} />
+        <ActivityIndicator size="large" color={c.primary} />
       </View>
     );
   }
@@ -89,7 +97,7 @@ export default function Pocetna() {
 
   return (
     <LadicaKontekst.Provider value={javiLadicu}>
-      <View style={[s.ekran, { paddingTop: insets.top + 8 }]}>
+      <View style={s.ekran}>
         <View style={{ flex: 1 }}>
           {ucitaniTabovi.map((t) => (
             <TabEkran key={t} vidljiv={t === tab}>
@@ -99,9 +107,9 @@ export default function Pocetna() {
         </View>
 
         {/* Dok je ladica otvorena, traka se sakrije da ladica pokrije cijeli donji dio */}
-        {otvoreneLadice === 0 && (
-          <DonjaTraka tabovi={tabovi} aktivan={tab} onOdabir={promijeniTab} donjiRub={insets.bottom} />
-        )}
+        {otvoreneLadice === 0 ? (
+          <TabBar tabovi={tabovi} aktivan={tab} onOdabir={promijeniTab} donjiRub={insets.bottom} />
+        ) : null}
       </View>
     </LadicaKontekst.Provider>
   );
@@ -109,14 +117,33 @@ export default function Pocetna() {
 
 // Jedan tab. Skriveni tab ostaje učitan, samo je pomaknut daleko izvan ekrana i ne prima dodire
 // (isti način koristi i React Navigation za svoje tabove). U web pregledniku se samo sakrije.
+// Kad tab postane vidljiv, kratko se pretopi (kao u Postu).
 const DALEKO = 30000;
 
 function TabEkran({ vidljiv, children }: { vidljiv: boolean; children: React.ReactNode }) {
+  const [prozirnost] = useState(() => new Animated.Value(1));
+  const prije = useRef(vidljiv);
+
+  useEffect(() => {
+    if (vidljiv && !prije.current) {
+      prozirnost.setValue(0);
+      Animated.timing(prozirnost, {
+        toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }).start();
+    }
+    prije.current = vidljiv;
+  }, [vidljiv, prozirnost]);
+
   if (Platform.OS === 'web') {
     return (
-      <View style={[s.tabEkran, { display: vidljiv ? 'flex' : 'none' }]} pointerEvents={vidljiv ? 'auto' : 'none'}>
+      <Animated.View
+        style={[s.tabEkran, { display: vidljiv ? 'flex' : 'none', opacity: prozirnost }]}
+        pointerEvents={vidljiv ? 'auto' : 'none'}>
         {children}
-      </View>
+      </Animated.View>
     );
   }
   return (
@@ -125,19 +152,22 @@ function TabEkran({ vidljiv, children }: { vidljiv: boolean; children: React.Rea
       pointerEvents={vidljiv ? 'auto' : 'none'}
       importantForAccessibility={vidljiv ? 'auto' : 'no-hide-descendants'}
       accessibilityElementsHidden={!vidljiv}>
-      <View
+      <Animated.View
         collapsable={false}
         removeClippedSubviews={Platform.OS === 'ios' ? !vidljiv : true}
         pointerEvents={vidljiv ? 'auto' : 'none'}
-        style={vidljiv ? s.prikvacen : s.odmaknut}>
+        style={[vidljiv ? s.prikvacen : s.odmaknut, { opacity: prozirnost }]}>
         {children}
-      </View>
+      </Animated.View>
     </View>
   );
 }
 
-// Donja traka s tabovima. Plavi "mjehurić" iza aktivnog taba klizne do novog taba.
-function DonjaTraka({
+// Donja traka kao u Postu. Da klizanje ne zapinje: mjehurić kreće odmah na dodir (na native
+// driveru), a novi ekran se prikaže tek kadar kasnije.
+const SIRINA_MJEHURICA = 56;
+
+function TabBar({
   tabovi,
   aktivan,
   onOdabir,
@@ -148,29 +178,111 @@ function DonjaTraka({
   onOdabir: (t: Tab) => void;
   donjiRub: number;
 }) {
+  const haptika = useHaptika();
+  const [sirina, setSirina] = useState(0);
+  const n = tabovi.length;
+  const indeks = Math.max(0, tabovi.indexOf(aktivan));
+  const [polozaj] = useState(() => new Animated.Value(indeks));
+  const [oznaceni, setOznaceni] = useState(indeks); // boja ikone i natpisa mijenja se odmah na dodir
+  // Kad se tab promijeni izvana, boja ga prati (React preporučuje ovo umjesto efekta)
+  const [prosliIndeks, setProsliIndeks] = useState(indeks);
+  if (indeks !== prosliIndeks) {
+    setProsliIndeks(indeks);
+    setOznaceni(indeks);
+  }
+  const cilj = useRef(indeks);
+  const prosliBroj = useRef(n);
+
+  const animiraj = useCallback(
+    (i: number) => {
+      cilj.current = i;
+      Animated.spring(polozaj, { toValue: i, useNativeDriver: true, speed: 16, bounciness: 7 }).start();
+    },
+    [polozaj]
+  );
+
+  // Tab promijenjen izvana (tipka natrag, gumb "Postavi dnevni cilj") ili promijenjen broj tabova
+  useEffect(() => {
+    if (prosliBroj.current !== n) {
+      prosliBroj.current = n;
+      cilj.current = indeks;
+      polozaj.setValue(indeks);
+      return;
+    }
+    if (indeks !== cilj.current) animiraj(indeks);
+  }, [indeks, n, polozaj, animiraj]);
+
+  function odaberi(i: number, t: Tab) {
+    if (i === cilj.current) return;
+    setOznaceni(i);
+    animiraj(i);
+    haptika('select');
+    requestAnimationFrame(() => onOdabir(t));
+  }
+
+  const slot = sirina / Math.max(1, n);
+  const zadnji = Math.max(1, n - 1);
+  const pomak = useMemo(
+    () => polozaj.interpolate({ inputRange: [0, zadnji], outputRange: [0, slot * zadnji] }),
+    [polozaj, zadnji, slot]
+  );
+
   return (
-    <View style={[s.traka, { paddingBottom: donjiRub + 10 }]}>
-      <KlizniSegmenti
-        stavke={tabovi.map((t) => ({ kljuc: t, naslov: NAZIVI[t] }))}
-        aktivan={aktivan}
-        onOdabir={onOdabir}
-        visina={48}
-      />
+    <View
+      onLayout={(e) => {
+        const nova = e.nativeEvent.layout.width;
+        setSirina((stara) => (Math.abs(stara - nova) < 0.5 ? stara : nova));
+      }}
+      style={[s.traka, { paddingBottom: Math.max(donjiRub, 10) }]}>
+      {sirina > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[s.mjehuric, { left: slot / 2 - SIRINA_MJEHURICA / 2, transform: [{ translateX: pomak }] }]}
+        />
+      ) : null}
+      {tabovi.map((t, i) => {
+        const meta = META[t];
+        const fokus = i === oznaceni;
+        return (
+          <Pressable
+            key={t}
+            onPress={() => odaberi(i, t)}
+            accessibilityRole="tab"
+            accessibilityLabel={meta.label}
+            accessibilityState={{ selected: fokus }}
+            style={{ flex: 1, alignItems: 'center' }}>
+            <View style={{ height: 32, justifyContent: 'center' }}>
+              <Icon name={meta.icon} size={22} color={fokus ? c.primary : c.faint} strokeWidth={fokus ? 2.3 : 2} />
+            </View>
+            <T size={11} weight={fokus ? 'bold' : 'semibold'} color={fokus ? c.text : c.faint} style={{ marginTop: 3 }}>
+              {meta.label}
+            </T>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  centar: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg },
-  ekran: { flex: 1, backgroundColor: COLORS.bg },
+  centar: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
+  ekran: { flex: 1, backgroundColor: c.bg },
   tabEkran: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' },
   prikvacen: { flex: 1 },
   odmaknut: { flex: 1, top: DALEKO },
   traka: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    backgroundColor: COLORS.bg,
+    flexDirection: 'row',
+    backgroundColor: c.bg,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.line,
+    borderTopColor: c.border,
+    paddingTop: 8,
+  },
+  mjehuric: {
+    position: 'absolute',
+    top: 8,
+    width: SIRINA_MJEHURICA,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: c.primarySoft,
   },
 });

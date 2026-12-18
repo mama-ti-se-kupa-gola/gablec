@@ -1,6 +1,7 @@
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   BackHandler,
   Dimensions,
@@ -8,125 +9,353 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  PressableProps,
+  RefreshControlProps,
+  ScrollView,
   StyleProp,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TextInputProps,
+  TextProps,
   TextStyle,
   View,
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RADIUS, TIP } from '../lib/stil';
-import { COLORS } from '../lib/theme';
 
-// Mali gradivni elementi koje koristimo na svim ekranima.
+import { useStore } from '../lib/store';
+import { COLORS as c, FONTS, FontWeightKey } from '../lib/theme';
+import { Icon, IconName } from './Icon';
 
-// ---------- Gumb ----------
+// Gradivni elementi sučelja. Izgled i ponašanje preuzeti su iz aplikacije Post
+// (isti fontovi, kartice, gumbi, ladice, poruke i animacije).
 
-type DugmeProps = {
-  naslov: string;
-  onPress: () => void;
-  varijanta?: 'primarno' | 'sekundarno' | 'opasnost' | 'tekst';
-  disabled?: boolean;
-  style?: StyleProp<ViewStyle>;
+// ---------- Tekst ----------
+
+type TProps = TextProps & {
+  size?: number;
+  weight?: FontWeightKey;
+  color?: string;
+  sub?: boolean;
+  faint?: boolean;
+  center?: boolean;
+  style?: StyleProp<TextStyle>;
 };
 
-export function Dugme({ naslov, onPress, varijanta = 'primarno', disabled, style }: DugmeProps) {
-  const boje = {
-    primarno: { bg: COLORS.accent, fg: COLORS.onAccent },
-    sekundarno: { bg: COLORS.surface2, fg: COLORS.text },
-    opasnost: { bg: COLORS.surface2, fg: COLORS.danger },
-    tekst: { bg: 'transparent', fg: COLORS.accent },
-  }[varijanta];
-
+export function T({ size = 15, weight = 'regular', color, sub, faint, center, style, ...rest }: TProps) {
   return (
-    <Pressable
+    <Text
+      {...rest}
+      style={[
+        {
+          fontFamily: FONTS[weight],
+          fontSize: size,
+          color: color ?? (faint ? c.faint : sub ? c.sub : c.text),
+          textAlign: center ? 'center' : undefined,
+          includeFontPadding: false,
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+// ---------- Vibracija ----------
+
+export type VrstaVibracije = 'light' | 'medium' | 'success' | 'select';
+
+/** Vraća funkciju za laganu vibraciju (ako je uključena u Postavkama). */
+export function useHaptika() {
+  const { state } = useStore();
+  const ukljuceno = state.haptics;
+  return useCallback(
+    (vrsta: VrstaVibracije = 'light') => {
+      if (!ukljuceno || Platform.OS === 'web') return;
+      try {
+        if (vrsta === 'success') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        } else if (vrsta === 'select') {
+          Haptics.selectionAsync().catch(() => {});
+        } else {
+          Haptics.impactAsync(
+            vrsta === 'medium' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light
+          ).catch(() => {});
+        }
+      } catch {
+        // Vibracija nije dostupna na ovom uređaju.
+      }
+    },
+    [ukljuceno]
+  );
+}
+
+// ---------- Dodir koji se lagano smanji ----------
+
+type PSProps = PressableProps & { style?: StyleProp<ViewStyle>; scaleTo?: number; children?: React.ReactNode };
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/** Pressable koji se lagano smanji dok je pritisnut. */
+export function PressableScale({ style, scaleTo = 0.96, children, onPressIn, onPressOut, disabled, ...rest }: PSProps) {
+  const [scale] = useState(() => new Animated.Value(1));
+  const to = (v: number) =>
+    Animated.spring(scale, { toValue: v, useNativeDriver: true, speed: 40, bounciness: v === 1 ? 6 : 0 }).start();
+  return (
+    <AnimatedPressable
+      {...rest}
+      disabled={disabled}
+      onPressIn={(e) => {
+        to(scaleTo);
+        onPressIn?.(e);
+      }}
+      onPressOut={(e) => {
+        to(1);
+        onPressOut?.(e);
+      }}
+      style={[style, { transform: [{ scale }], opacity: disabled ? 0.45 : 1 }]}>
+      {children}
+    </AnimatedPressable>
+  );
+}
+
+/** Sadržaj se pri prvom prikazu lagano pojavi i klizne prema gore. */
+export function FadeIn({
+  delay = 0,
+  children,
+  style,
+  from = 14,
+}: {
+  delay?: number;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  from?: number;
+}) {
+  const [v] = useState(() => new Animated.Value(0));
+  const pomak = useMemo(() => v.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }), [v, from]);
+  useEffect(() => {
+    Animated.timing(v, {
+      toValue: 1,
+      duration: 420,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [v, delay]);
+  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: pomak }] }]}>{children}</Animated.View>;
+}
+
+// ---------- Kartica, gumbi ----------
+
+export function Card({ style, children }: { style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  return <View style={[{ backgroundColor: c.card, borderRadius: 20, padding: 16 }, style]}>{children}</View>;
+}
+
+export function Button({
+  title,
+  onPress,
+  variant = 'primary',
+  icon,
+  style,
+  disabled,
+  small,
+}: {
+  title: string;
+  onPress: () => void;
+  variant?: 'primary' | 'soft' | 'ghost' | 'danger' | 'gradient';
+  icon?: IconName;
+  style?: StyleProp<ViewStyle>;
+  disabled?: boolean;
+  small?: boolean;
+}) {
+  const bg =
+    variant === 'primary'
+      ? c.primary
+      : variant === 'soft'
+        ? c.primarySoft
+        : variant === 'danger'
+          ? 'rgba(248,113,113,0.14)'
+          : 'transparent';
+  const fg =
+    variant === 'primary' ? c.onPrimary : variant === 'gradient' ? '#FFFFFF' : variant === 'danger' ? c.danger : c.primary;
+  const height = small ? 40 : 54;
+  const inner = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height, paddingHorizontal: 14 }}>
+      {icon ? <Icon name={icon} size={small ? 16 : 19} color={fg} /> : null}
+      <T weight="bold" size={small ? 14 : 17} color={fg} numberOfLines={1}>
+        {title}
+      </T>
+    </View>
+  );
+  return (
+    <PressableScale
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      style={({ pressed }) => [
-        s.dugme,
-        { backgroundColor: boje.bg, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
-        style,
-      ]}>
-      <Text style={[TIP.gumb, { color: boje.fg }]}>{naslov}</Text>
-    </Pressable>
+      style={[{ borderRadius: height / 2, overflow: 'hidden', backgroundColor: bg }, style]}>
+      {variant === 'gradient' ? (
+        <LinearGradient colors={[c.gradient[0], c.gradient[1]]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}>
+          {inner}
+        </LinearGradient>
+      ) : (
+        inner
+      )}
+    </PressableScale>
   );
 }
 
-// ---------- Okrugla tipka sa znakom (+, strelice) ----------
-
-export function OkruglaTipka({
-  znak,
+export function IconButton({
+  name,
   onPress,
-  oznaka,
-  velicina = 40,
-  tamna = false,
+  size = 40,
+  color,
+  bg,
+  label,
 }: {
-  znak: string;
+  name: IconName;
   onPress: () => void;
-  oznaka: string; // za čitače ekrana
-  velicina?: number;
-  tamna?: boolean; // tamna tipka na svijetloj podlozi
+  size?: number;
+  color?: string;
+  bg?: string;
+  label?: string; // za čitače ekrana
 }) {
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
-      hitSlop={6}
+      hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={oznaka}
-      style={({ pressed }) => [
-        s.okrugla,
-        {
-          width: velicina,
-          height: velicina,
-          borderRadius: velicina / 2,
-          backgroundColor: tamna ? COLORS.onAccent : COLORS.accent,
-          opacity: pressed ? 0.7 : 1,
-        },
-      ]}>
-      <Text
-        style={{
-          color: tamna ? COLORS.accent : COLORS.onAccent,
-          fontSize: velicina * 0.55,
-          lineHeight: velicina * 0.66,
-          fontWeight: '600',
-        }}>
-        {znak}
-      </Text>
-    </Pressable>
+      accessibilityLabel={label}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: bg ?? c.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+      <Icon name={name} size={size * 0.5} color={color ?? c.text} />
+    </PressableScale>
   );
 }
 
-// ---------- Segmenti (odabir jedne opcije, aktivna je obojena) ----------
+// ---------- Odabir jedne opcije (segmenti) ----------
+// Izgleda kao u Postu. Da klizanje ne zapinje: animacija kreće odmah na dodir i vrti se na
+// native driveru, interpolacija se ne stvara ponovno pri svakom crtanju, a roditelj novi odabir
+// dobije tek kadar kasnije. S "odgodi" roditelj ga dobije tek kad je klizanje gotovo
+// (za popise kojima je skupo ponovno nacrtati retke).
 
-type Stavka<K extends string> = { kljuc: K; naslov: string };
+const ODGODA_SEGMENATA = 220;
 
-export function Segmenti<K extends string>({
-  stavke,
-  aktivan,
-  onOdabir,
+export function Segmented<V extends string>({
+  options,
+  value,
+  onChange,
   style,
+  odgodi = false,
 }: {
-  stavke: Stavka<K>[];
-  aktivan: K | null;
-  onOdabir: (k: K) => void;
+  options: { value: V; label: string }[];
+  value: V;
+  onChange: (v: V) => void;
   style?: StyleProp<ViewStyle>;
+  odgodi?: boolean;
 }) {
+  const haptika = useHaptika();
+  const [w, setW] = useState(0);
+  const n = options.length;
+  const idx = Math.max(0, options.findIndex((o) => o.value === value));
+  const [anim] = useState(() => new Animated.Value(idx));
+  const [oznaceni, setOznaceni] = useState<V>(value); // podebljani natpis, mijenja se odmah na dodir
+  // Kad se odabir promijeni izvana, natpis ga prati (React preporučuje ovo umjesto efekta)
+  const [prosliValue, setProsliValue] = useState<V>(value);
+  if (value !== prosliValue) {
+    setProsliValue(value);
+    setOznaceni(value);
+  }
+  const cilj = useRef(idx);
+  const prosliBroj = useRef(n);
+  const tajmer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const animiraj = useCallback(
+    (i: number) => {
+      cilj.current = i;
+      Animated.spring(anim, { toValue: i, useNativeDriver: true, speed: 18, bounciness: 6 }).start();
+    },
+    [anim]
+  );
+
+  // Odabir promijenjen izvana ili promijenjen broj opcija: pomakni pozadinu
+  useEffect(() => {
+    if (prosliBroj.current !== n) {
+      prosliBroj.current = n;
+      cilj.current = idx;
+      anim.setValue(idx);
+      return;
+    }
+    if (idx !== cilj.current) animiraj(idx);
+  }, [idx, n, anim, animiraj]);
+
+  useEffect(
+    () => () => {
+      if (tajmer.current) clearTimeout(tajmer.current);
+    },
+    []
+  );
+
+  function odaberi(i: number, v: V) {
+    if (i === cilj.current) return;
+    setOznaceni(v);
+    animiraj(i);
+    haptika('select');
+    if (tajmer.current) clearTimeout(tajmer.current);
+    if (odgodi) {
+      tajmer.current = setTimeout(() => onChange(v), ODGODA_SEGMENATA);
+    } else {
+      requestAnimationFrame(() => onChange(v));
+    }
+  }
+
+  const segW = w > 0 ? (w - 8) / n : 0;
+  const zadnji = Math.max(1, n - 1);
+  const pomak = useMemo(
+    () => anim.interpolate({ inputRange: [0, zadnji], outputRange: [0, segW * zadnji] }),
+    [anim, zadnji, segW]
+  );
+
   return (
-    <View style={[s.segmenti, style]}>
-      {stavke.map((t) => {
-        const a = t.kljuc === aktivan;
+    <View
+      onLayout={(e) => {
+        const nova = e.nativeEvent.layout.width;
+        setW((stara) => (Math.abs(stara - nova) < 0.5 ? stara : nova));
+      }}
+      style={[{ flexDirection: 'row', backgroundColor: c.card2, borderRadius: 14, padding: 4 }, style]}>
+      {segW > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 4,
+            bottom: 4,
+            left: 4,
+            width: segW,
+            borderRadius: 10,
+            backgroundColor: c.border,
+            transform: [{ translateX: pomak }],
+          }}
+        />
+      ) : null}
+      {options.map((o, i) => {
+        const aktivan = o.value === oznaceni;
         return (
           <Pressable
-            key={t.kljuc}
-            onPress={() => onOdabir(t.kljuc)}
+            key={o.value}
+            onPress={() => odaberi(i, o.value)}
             accessibilityRole="tab"
-            accessibilityState={{ selected: a }}
-            style={[s.segment, a && { backgroundColor: COLORS.accent }]}>
-            <Text style={[TIP.gumb, { fontSize: 15, color: a ? COLORS.onAccent : COLORS.sub }]}>{t.naslov}</Text>
+            accessibilityState={{ selected: aktivan }}
+            style={{ flex: 1, paddingVertical: 8, paddingHorizontal: 2, alignItems: 'center' }}>
+            <T weight={aktivan ? 'bold' : 'semibold'} size={13} color={aktivan ? c.text : c.sub} numberOfLines={1}>
+              {o.label}
+            </T>
           </Pressable>
         );
       })}
@@ -134,201 +363,324 @@ export function Segmenti<K extends string>({
   );
 }
 
-// ---------- Klizni segmenti ----------
-// Kao Segmenti, ali su sve opcije jednako široke, a plavi "mjehurić" klizne do odabrane.
-// Da animacija ne zapinje:
-//  - kreće odmah na dodir i vrti se na native driveru (pomak + prozirnost natpisa), pa je ne
-//    usporava JavaScript koji u tom trenutku crta novi sadržaj
-//  - interpolacije su memoizirane: kad bi se pri svakom crtanju stvarale nove, React Native bi
-//    usred animacije ponovno spajao animaciju na pogled i mjehurić bi se trznuo
-//  - promjenaNakonAnimacije: roditelj dobije novi odabir tek kad mjehurić stigne (za popise
-//    kojima je skupo ponovno nacrtati retke, da to crtanje ne pada usred animacije)
+// ---------- Naslovi, retci, sitnice ----------
 
-const RAZMAK_SEGMENATA = 6;
-const TRAJANJE_KLIZANJA = 240;
-
-export function KlizniSegmenti<K extends string>({
-  stavke,
-  aktivan,
-  onOdabir,
-  visina = 44,
-  promjenaNakonAnimacije = false,
+export function SectionTitle({
+  title,
+  icon,
+  action,
+  onAction,
   style,
 }: {
-  stavke: Stavka<K>[];
-  aktivan: K;
-  onOdabir: (k: K) => void;
-  visina?: number;
-  promjenaNakonAnimacije?: boolean;
+  title: string;
+  icon?: IconName;
+  action?: string;
+  onAction?: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
-  const [sirina, setSirina] = useState(0);
-  const n = stavke.length;
-  const indeks = Math.max(0, stavke.findIndex((t) => t.kljuc === aktivan));
-  const [polozaj] = useState(() => new Animated.Value(indeks));
-  const cilj = useRef(indeks); // kamo mjehurić trenutno ide
-  const prosliBroj = useRef(n);
-
-  const animiraj = useCallback(
-    (i: number, gotovo?: () => void) => {
-      cilj.current = i;
-      Animated.timing(polozaj, {
-        toValue: i,
-        duration: TRAJANJE_KLIZANJA,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        // Ako je u međuvremenu odabrano nešto drugo, ova animacija je prekinuta i ništa ne javlja
-        if (finished && gotovo) gotovo();
-      });
-    },
-    [polozaj]
-  );
-
-  // Odabir promijenjen izvana (npr. tipka natrag vrati na prvi tab): mjehurić klizne tamo.
-  // Ako se promijenio broj opcija (uključen/isključen dnevnik), samo skoči na novo mjesto.
-  useEffect(() => {
-    if (prosliBroj.current !== n) {
-      prosliBroj.current = n;
-      cilj.current = indeks;
-      polozaj.setValue(indeks);
-      return;
-    }
-    if (indeks !== cilj.current) animiraj(indeks);
-  }, [indeks, n, animiraj, polozaj]);
-
-  function odaberi(i: number, k: K) {
-    if (i === cilj.current) return;
-    if (promjenaNakonAnimacije) {
-      animiraj(i, () => onOdabir(k));
-    } else {
-      animiraj(i);
-      // Sadržaj mijenjamo tek u sljedećem kadru, da animacija sigurno krene prva
-      requestAnimationFrame(() => onOdabir(k));
-    }
-  }
-
-  const sirinaStavke = sirina > 0 ? (sirina - RAZMAK_SEGMENATA * (n - 1)) / n : 0;
-  const zadnji = Math.max(1, n - 1);
-
-  const pomak = useMemo(
-    () =>
-      polozaj.interpolate({
-        inputRange: [0, zadnji],
-        outputRange: [0, zadnji * (sirinaStavke + RAZMAK_SEGMENATA)],
-      }),
-    [polozaj, zadnji, sirinaStavke]
-  );
-
-  // Tamni natpis se pojavljuje kako mjehurić dolazi ispod njega
-  const prozirnosti = useMemo(
-    () =>
-      Array.from({ length: n }, (_, i) =>
-        polozaj.interpolate({ inputRange: [i - 1, i, i + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' })
-      ),
-    [polozaj, n]
-  );
-
   return (
-    <View
-      style={[s.klizni, style]}
-      onLayout={(e) => {
-        const w = e.nativeEvent.layout.width;
-        setSirina((stara) => (Math.abs(stara - w) < 0.5 ? stara : w));
-      }}>
-      {sirinaStavke > 0 && (
-        <Animated.View
-          pointerEvents="none"
-          style={[s.mjehuric, { width: sirinaStavke, transform: [{ translateX: pomak }] }]}
-        />
-      )}
-      {stavke.map((t, i) => (
-        <Pressable
-          key={t.kljuc}
-          onPress={() => odaberi(i, t.kljuc)}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: t.kljuc === aktivan }}
-          style={[s.klizniStavka, { minHeight: visina }]}>
-          <Text numberOfLines={1} style={[s.klizniTekst, { color: COLORS.sub }]}>
-            {t.naslov}
-          </Text>
-          <Animated.View pointerEvents="none" style={[s.klizniTekstGore, { opacity: prozirnosti[i] }]}>
-            <Text numberOfLines={1} style={[s.klizniTekst, { color: COLORS.onAccent }]}>
-              {t.naslov}
-            </Text>
-          </Animated.View>
+    <View style={[{ flexDirection: 'row', alignItems: 'center', marginTop: 26, marginBottom: 12 }, style]}>
+      {icon ? (
+        <View style={{ marginRight: 8 }}>
+          <Icon name={icon} size={18} color={c.primary} />
+        </View>
+      ) : null}
+      <T weight="bold" size={20} style={{ flex: 1 }}>
+        {title}
+      </T>
+      {action && onAction ? (
+        <Pressable onPress={onAction} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          <T weight="semibold" size={14} color={c.primary}>
+            {action}
+          </T>
+          <Icon name="chevronRight" size={14} color={c.primary} />
         </Pressable>
-      ))}
+      ) : null}
+    </View>
+  );
+}
+
+export function Row({
+  icon,
+  emoji,
+  title,
+  subtitle,
+  right,
+  onPress,
+  tint,
+  last,
+  selected,
+}: {
+  icon?: IconName;
+  emoji?: string;
+  title: string;
+  subtitle?: string;
+  right?: React.ReactNode;
+  onPress?: () => void;
+  tint?: string;
+  last?: boolean;
+  selected?: boolean; // za retke koji se biraju (pristupačnost)
+}) {
+  const content = (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 13,
+        paddingHorizontal: 16,
+        borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
+        borderBottomColor: c.border,
+        gap: 12,
+      }}>
+      {icon || emoji ? (
+        <View
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            backgroundColor: tint ? hexAlpha(tint, '22') : c.primarySoft,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+          {emoji ? <T size={17}>{emoji}</T> : icon ? <Icon name={icon} size={18} color={tint ?? c.primary} /> : null}
+        </View>
+      ) : null}
+      <View style={{ flex: 1 }}>
+        <T weight="semibold" size={15}>
+          {title}
+        </T>
+        {subtitle ? (
+          <T sub size={12.5} style={{ marginTop: 2 }}>
+            {subtitle}
+          </T>
+        ) : null}
+      </View>
+      {right ?? (onPress ? <Icon name="chevronRight" size={16} color={c.faint} /> : null)}
+    </View>
+  );
+  return onPress ? (
+    <Pressable
+      onPress={onPress}
+      android_ripple={{ color: c.border }}
+      accessibilityRole={selected === undefined ? 'button' : 'radio'}
+      accessibilityState={selected === undefined ? undefined : { selected }}>
+      {content}
+    </Pressable>
+  ) : (
+    content
+  );
+}
+
+// Boja "#RRGGBB" + prozirnost "22" (kao u Postu)
+function hexAlpha(hex: string, alpha: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? `${hex}${alpha}` : hex;
+}
+
+export function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Switch
+      value={value}
+      onValueChange={onChange}
+      trackColor={{ false: c.card2, true: c.primary }}
+      thumbColor={Platform.OS === 'android' ? (value ? '#FFFFFF' : c.faint) : undefined}
+      ios_backgroundColor={c.card2}
+      // Samo za web pregled: bijeli kružić kao na Androidu
+      {...(Platform.OS === 'web' ? ({ activeThumbColor: '#FFFFFF' } as object) : {})}
+    />
+  );
+}
+
+export function Chip({
+  label,
+  active,
+  onPress,
+  style,
+}: {
+  label: string;
+  active?: boolean;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: !!active }}
+      style={[
+        {
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+          borderRadius: 999,
+          backgroundColor: active ? c.primary : c.card2,
+        },
+        style,
+      ]}>
+      <T weight="bold" size={13} color={active ? c.onPrimary : c.sub}>
+        {label}
+      </T>
+    </PressableScale>
+  );
+}
+
+export function Badge({ label, color }: { label: string; color?: string }) {
+  return (
+    <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: c.card2 }}>
+      <T size={11} weight="semibold" color={color ?? c.sub}>
+        {label}
+      </T>
+    </View>
+  );
+}
+
+export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
+  return <View style={[{ height: StyleSheet.hairlineWidth, backgroundColor: c.border }, style]} />;
+}
+
+/** Mala statistika: velika vrijednost i oznaka ispod (kao u Postovom dnevniku). */
+export function MiniStat({ label, value, align = 'center' }: { label: string; value: string; align?: 'center' | 'left' }) {
+  return (
+    <View style={{ flex: 1, alignItems: align === 'center' ? 'center' : 'flex-start' }}>
+      <T weight="heavy" size={17}>
+        {value}
+      </T>
+      <T faint size={11.5} weight="semibold">
+        {label}
+      </T>
     </View>
   );
 }
 
 // ---------- Polje za unos ----------
 
-// Web preglednik oko polja crta vlastiti okvir; mi već mijenjamo boju ruba pri fokusu.
-// Na mobitelu ovo ne radi ništa.
+// Web preglednik oko polja crta vlastiti okvir; na mobitelu ovo ne radi ništa.
 const BEZ_OKVIRA = (Platform.OS === 'web' ? { outlineStyle: 'none' } : null) as unknown as TextStyle;
 
-type PoljeProps = TextInputProps & { oznaka?: string; razmak?: StyleProp<ViewStyle> };
+type InputProps = TextInputProps & {
+  label?: string; // mala oznaka iznad polja
+  icon?: IconName; // ikona na početku (npr. povećalo)
+  velik?: boolean; // veći, deblji brojevi (kao u Postovom onboardingu)
+  bg?: string;
+  wrapStyle?: StyleProp<ViewStyle>;
+};
 
-export function Polje({ oznaka, razmak, onFocus, onBlur, ...ostalo }: PoljeProps) {
-  const [fokus, setFokus] = useState(false);
+export function Input({ label, icon, velik, bg, wrapStyle, style, ...rest }: InputProps) {
   return (
-    <View style={razmak}>
-      {oznaka ? <Text style={[TIP.mali, { marginBottom: 6 }]}>{oznaka}</Text> : null}
-      <TextInput
-        {...ostalo}
-        onFocus={(e) => {
-          setFokus(true);
-          onFocus?.(e);
-        }}
-        onBlur={(e) => {
-          setFokus(false);
-          onBlur?.(e);
-        }}
-        placeholderTextColor={COLORS.hint}
-        selectionColor={COLORS.accent}
-        cursorColor={COLORS.accent}
-        keyboardAppearance="dark"
-        style={[s.polje, { borderColor: fokus ? COLORS.accent : 'transparent' }, BEZ_OKVIRA]}
-      />
+    <View style={wrapStyle}>
+      {label ? (
+        <T sub weight="semibold" size={13} style={{ marginBottom: 8 }}>
+          {label}
+        </T>
+      ) : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: bg ?? c.card2,
+          borderRadius: velik ? 18 : 14,
+          paddingHorizontal: icon ? 14 : 0,
+        }}>
+        {icon ? <Icon name={icon} size={18} color={c.faint} /> : null}
+        <TextInput
+          {...rest}
+          placeholderTextColor={c.faint}
+          selectionColor={c.primary}
+          cursorColor={c.primary}
+          keyboardAppearance="dark"
+          style={[
+            {
+              flex: 1,
+              minWidth: 0,
+              height: velik ? 60 : 50,
+              color: c.text,
+              fontFamily: velik ? FONTS.heavy : FONTS.semibold,
+              fontSize: velik ? 22 : 16,
+              paddingHorizontal: icon ? 10 : 16,
+            },
+            BEZ_OKVIRA,
+            style,
+          ]}
+        />
+        {icon && typeof rest.value === 'string' && rest.value !== '' && rest.onChangeText ? (
+          <Pressable
+            onPress={() => rest.onChangeText?.('')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Očisti">
+            <Icon name="close" size={16} color={c.faint} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
 
-// ---------- Kartica i tanka crta ----------
+// ---------- Ekran ----------
 
-export function Kartica({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[s.kartica, style]}>{children}</View>;
+/** Naslov ekrana kao u Postu: veliki debeli naslov i gumb desno. */
+export function ScreenHeader({ title, right }: { title: string; right?: React.ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingBottom: 6, gap: 12 }}>
+      <T weight="heavy" size={30} style={{ flex: 1 }}>
+        {title}
+      </T>
+      {right}
+    </View>
+  );
 }
 
-export function Linija({ style }: { style?: StyleProp<ViewStyle> }) {
-  return <View style={[{ height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line }, style]} />;
+/** Ekran koji se pomiče, s razmakom od ruba i vrha ekrana. */
+export function Screen({
+  title,
+  right,
+  children,
+  contentStyle,
+  refreshControl,
+}: {
+  title?: string;
+  right?: React.ReactNode;
+  children: React.ReactNode;
+  contentStyle?: StyleProp<ViewStyle>;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: c.bg }}
+      contentContainerStyle={[{ paddingTop: insets.top + 4, paddingHorizontal: 20, paddingBottom: 40 }, contentStyle]}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={refreshControl}>
+      {title ? <ScreenHeader title={title} right={right} /> : null}
+      {children}
+    </ScrollView>
+  );
 }
 
 // ---------- Ladica s dna ekrana ----------
-// Stavi je kao zadnje dijete korijenskog <View style={{ flex: 1 }}> ekrana.
-// Animacija je namjerno jednostavna: ladica klizne gore, pozadina se zatamni.
-// Dok je ladica otvorena, donja traka s tabovima se sakrije (vidi LadicaKontekst).
+// Izgleda kao Postova (opruga pri otvaranju, naslov i gumb za zatvaranje). Crta se unutar ekrana
+// (ne u zasebnom prozoru), pa je tipkovnica ne prekriva. Stavi je kao zadnje dijete korijenskog
+// <View style={{ flex: 1 }}> ekrana. Dok je otvorena, donja traka s tabovima se sakrije.
 
-// Početni ekran preko ovoga sazna da je neka ladica otvorena (+1 kad se otvori, -1 kad se zatvori).
+/** Početni ekran preko ovoga sazna da je neka ladica otvorena (+1 kad se otvori, -1 kad se zatvori). */
 export const LadicaKontekst = createContext<(promjena: number) => void>(() => {});
 
-export function Ladica({
+export function Sheet({
   visible,
   onClose,
+  title,
   children,
 }: {
   visible: boolean;
   onClose: () => void;
+  title?: string;
   children: React.ReactNode;
 }) {
-  const [prikazana, setPrikazana] = useState(false);
-  const [pozadina] = useState(() => new Animated.Value(0));
-  const [pomak] = useState(() => new Animated.Value(1)); // 1 = izvan ekrana, 0 = na mjestu
-  const visina = Dimensions.get('window').height;
   const insets = useSafeAreaInsets();
   const javi = useContext(LadicaKontekst);
+  const [prikazana, setPrikazana] = useState(false);
+  const [anim] = useState(() => new Animated.Value(0)); // 0 = skrivena, 1 = otvorena
+  const visina = Dimensions.get('window').height;
+  const pomak = useMemo(() => anim.interpolate({ inputRange: [0, 1], outputRange: [visina, 0] }), [anim, visina]);
 
   useEffect(() => {
     if (visible && !prikazana) {
@@ -337,21 +689,17 @@ export function Ladica({
       return;
     }
     if (visible && prikazana) {
-      Animated.parallel([
-        Animated.timing(pozadina, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pomak, { toValue: 0, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      ]).start();
+      Animated.spring(anim, { toValue: 1, useNativeDriver: true, speed: 16, bounciness: 4 }).start();
       return;
     }
     if (!visible && prikazana) {
-      Animated.parallel([
-        Animated.timing(pozadina, { toValue: 0, duration: 160, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pomak, { toValue: 1, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
-      ]).start(({ finished }) => {
-        if (finished) setPrikazana(false);
-      });
+      Animated.timing(anim, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(
+        ({ finished }) => {
+          if (finished) setPrikazana(false);
+        }
+      );
     }
-  }, [visible, prikazana, pozadina, pomak]);
+  }, [visible, prikazana, anim]);
 
   useEffect(() => {
     if (!prikazana) return;
@@ -373,121 +721,132 @@ export function Ladica({
 
   return (
     <View style={StyleSheet.absoluteFill}>
-      <Animated.View style={[s.ladicaPozadina, { opacity: pozadina }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Zatvori" />
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, opacity: anim }]}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Zatvori" />
       </Animated.View>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={s.ladicaKontejner}
+        style={{ flex: 1, justifyContent: 'flex-end' }}
         pointerEvents="box-none">
         <Animated.View
-          style={[
-            s.ladica,
-            { paddingBottom: insets.bottom },
-            { transform: [{ translateY: pomak.interpolate({ inputRange: [0, 1], outputRange: [0, visina] }) }] },
-          ]}>
-          <View style={s.ladicaRucka} />
-          {children}
+          style={{
+            backgroundColor: c.card,
+            borderTopLeftRadius: 28,
+            borderTopRightRadius: 28,
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            paddingBottom: insets.bottom + 20,
+            maxHeight: '90%',
+            transform: [{ translateY: pomak }],
+          }}>
+          <View
+            style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: c.border, marginBottom: 14 }}
+          />
+          {title ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, gap: 12 }}>
+              <T weight="heavy" size={21} style={{ flex: 1 }}>
+                {title}
+              </T>
+              <IconButton name="close" size={34} onPress={onClose} bg={c.card2} label="Zatvori" />
+            </View>
+          ) : null}
+          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            {children}
+          </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-// ---------- Potvrde ----------
-// Alert.alert ne radi u web pregledniku (korisno za testiranje), pa tamo koristimo window.confirm.
+// ---------- Kratka poruka pri vrhu ekrana ----------
 
-export function potvrdi(naslov: string, poruka: string, potvrdiTekst = 'Obriši'): Promise<boolean> {
-  if (Platform.OS === 'web') {
-    return Promise.resolve(typeof window !== 'undefined' && window.confirm(`${naslov}\n\n${poruka}`));
-  }
-  return new Promise((resolve) => {
-    Alert.alert(
-      naslov,
-      poruka,
-      [
-        { text: 'Odustani', style: 'cancel', onPress: () => resolve(false) },
-        { text: potvrdiTekst, style: 'destructive', onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) }
-    );
-  });
+const ToastKontekst = createContext<(poruka: string) => void>(() => {});
+
+/** Prikaži kratku poruku pri vrhu ekrana (npr. "Dodano u ručak"). */
+export function useToast() {
+  return useContext(ToastKontekst);
 }
 
-export function obavijesti(naslov: string, poruka?: string): void {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') window.alert(poruka ? `${naslov}\n\n${poruka}` : naslov);
-    return;
-  }
-  Alert.alert(naslov, poruka);
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const tajmer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback((m: string) => {
+    setMsg(m);
+    if (tajmer.current) clearTimeout(tajmer.current);
+    tajmer.current = setTimeout(() => setMsg(null), 1800);
+  }, []);
+  useEffect(
+    () => () => {
+      if (tajmer.current) clearTimeout(tajmer.current);
+    },
+    []
+  );
+  return (
+    <ToastKontekst.Provider value={show}>
+      {children}
+      <Toast msg={msg} />
+    </ToastKontekst.Provider>
+  );
 }
 
-const s = StyleSheet.create({
-  dugme: {
-    minHeight: 52,
-    paddingHorizontal: 22,
-    borderRadius: RADIUS.gumb,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  okrugla: { alignItems: 'center', justifyContent: 'center' },
-  segmenti: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  segment: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: RADIUS.gumb },
-  klizni: { flexDirection: 'row', gap: RAZMAK_SEGMENATA },
-  mjehuric: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: RADIUS.gumb,
-    backgroundColor: COLORS.accent,
-  },
-  klizniStavka: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  klizniTekst: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
-  klizniTekstGore: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 4,
-    right: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  polje: {
-    fontSize: 17,
-    color: COLORS.text,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.polje,
-    borderWidth: 1.5,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  kartica: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.kartica,
-    padding: 18,
-  },
-  ladicaPozadina: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  ladicaKontejner: { flex: 1, justifyContent: 'flex-end' },
-  ladica: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    maxHeight: '92%',
-  },
-  ladicaRucka: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.line,
-    marginTop: 10,
-  },
-});
+function Toast({ msg }: { msg: string | null }) {
+  const insets = useSafeAreaInsets();
+  const [anim] = useState(() => new Animated.Value(0));
+  // Zadnja poruka ostaje u pilulici dok ona nestaje
+  const [text, setText] = useState(msg);
+  if (msg && msg !== text) setText(msg);
+  const pomak = useMemo(() => anim.interpolate({ inputRange: [0, 1], outputRange: [-30, 0] }), [anim]);
+  useEffect(() => {
+    Animated.spring(anim, { toValue: msg ? 1 : 0, useNativeDriver: true, speed: 16, bounciness: 6 }).start();
+  }, [msg, anim]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityLiveRegion="polite"
+      style={{
+        position: 'absolute',
+        top: insets.top + 8,
+        alignSelf: 'center',
+        maxWidth: '90%',
+        opacity: anim,
+        transform: [{ translateY: pomak }],
+        backgroundColor: '#F5F6FA',
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 999,
+      }}>
+      <T weight="bold" size={14} color="#0B0C10" center>
+        {text ?? ''}
+      </T>
+    </Animated.View>
+  );
+}
+
+// ---------- Potvrda drugim dodirom ----------
+// Kao u Postu: umjesto skočnog prozora, prvi dodir pita "Sigurno?", a tek drugi briše.
+
+export function usePotvrda(trajanje = 3000) {
+  const [naoruzano, setNaoruzano] = useState<string | null>(null);
+  const tajmer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (tajmer.current) clearTimeout(tajmer.current);
+    },
+    []
+  );
+  const pokusaj = useCallback(
+    (kljuc: string, akcija: () => void) => {
+      if (tajmer.current) clearTimeout(tajmer.current);
+      if (naoruzano === kljuc) {
+        setNaoruzano(null);
+        akcija();
+        return;
+      }
+      setNaoruzano(kljuc);
+      tajmer.current = setTimeout(() => setNaoruzano(null), trajanje);
+    },
+    [naoruzano, trajanje]
+  );
+  return { naoruzano, pokusaj };
+}

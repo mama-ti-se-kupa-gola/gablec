@@ -69,6 +69,7 @@ export type AppState = {
   goal: number | null; // dnevni cilj kcal
   customFoods: CustomFood[];
   entries: Entry[];
+  haptics: boolean; // lagana vibracija pri dodiru
 };
 
 // Jedna stavka koju možemo dodati u dnevnik (iz menze ili vlastita)

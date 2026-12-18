@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
+
 import { danas, pomakni, relativniNaziv } from '../lib/datum';
 import { parseBroj, skaliraj } from '../lib/racun';
 import { useStore } from '../lib/store';
-import { PAD, TIP } from '../lib/stil';
-import { COLORS, MEALS, fmtKcal, fmtKcalTocno, uObrok, zadaniObrok } from '../lib/theme';
+import { COLORS as c, MEALS, fmtKcal, fmtKcalTocno, uObrok, zadaniObrok } from '../lib/theme';
 import { MealKey, NoviUnos, Stavka } from '../lib/types';
 import { StatusBadge } from './StatusBadge';
-import { Dugme, Ladica, Polje, Segmenti } from './kontrole';
+import { Button, Chip, Divider, IconButton, Input, Sheet, T, useHaptika, useToast } from './kontrole';
 
-// Ladica "Dodaj u dnevnik": broj porcija, obrok i dan.
+// Ladica "Dodaj u dnevnik": obrok, broj porcija i dan.
 // Prima jednu stavku (jedno jelo) ili više njih (cijeli meni iz jelovnika).
 
 type Props = {
@@ -24,16 +24,10 @@ type Props = {
 
 const fmtPorcije = (p: number) => String(p).replace('.', ',');
 
-export function DodajLadica({
-  visible,
-  stavke,
-  naslov,
-  pocetniDatum,
-  pocetniObrok,
-  onClose,
-  onDodano,
-}: Props) {
+export function DodajLadica({ visible, stavke, naslov, pocetniDatum, pocetniObrok, onClose, onDodano }: Props) {
   const { dodajUnose } = useStore();
+  const haptika = useHaptika();
+  const toast = useToast();
   const [porcije, setPorcije] = useState(1);
   const [obrok, setObrok] = useState<MealKey>('rucak');
   const [datum, setDatum] = useState(danas());
@@ -78,133 +72,141 @@ export function DodajLadica({
     }
     if (unosi.length === 0) return;
     dodajUnose(unosi);
+    haptika('success');
+    toast(`Dodano u ${uObrok(obrok)}`);
     onClose();
     onDodano?.();
   }
 
   return (
-    <Ladica visible={visible} onClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.sadrzaj}>
-        <Text style={TIP.sekcija}>{naslov ?? (jedna ? stavke[0].name : 'Dodaj u dnevnik')}</Text>
+    <Sheet visible={visible} onClose={onClose} title={naslov ?? (jedna ? stavke[0].name : 'Dodaj u dnevnik')}>
+      {jedna && stavke[0].status ? (
+        <View style={{ marginBottom: 4 }}>
+          <StatusBadge status={stavke[0].status} napomena={stavke[0].napomena} />
+        </View>
+      ) : null}
 
-        {jedna && stavke[0].status && (
-          <View style={{ marginTop: 10 }}>
-            <StatusBadge status={stavke[0].status} napomena={stavke[0].napomena} />
-          </View>
-        )}
-
-        {!jedna && (
-          <View style={s.popis}>
-            {izracun.map(({ st, v }, i) => (
-              <View key={i} style={[s.redak, i > 0 && s.redakCrta]}>
-                <Text style={[TIP.tekst, { flex: 1, paddingRight: 12 }, !v && { color: COLORS.sub }]}>{st.name}</Text>
-                <Text style={v ? TIP.broj : TIP.mali}>{v ? fmtKcal(v.kcal) : 'bez podataka'}</Text>
+      {!jedna ? (
+        <View style={{ backgroundColor: c.card2, borderRadius: 16, paddingHorizontal: 14 }}>
+          {izracun.map(({ st, v }, i) => (
+            <View key={i}>
+              {i > 0 ? <Divider /> : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 11, gap: 12 }}>
+                <T weight="semibold" size={15} color={v ? c.text : c.sub} style={{ flex: 1 }}>
+                  {st.name}
+                </T>
+                <T weight={v ? 'bold' : 'semibold'} size={v ? 14 : 12.5} color={v ? c.text : c.faint}>
+                  {v ? fmtKcal(v.kcal) : 'bez podataka'}
+                </T>
               </View>
-            ))}
-          </View>
-        )}
+            </View>
+          ))}
+        </View>
+      ) : null}
 
-        {trebaKcal && (
-          <Polje
-            razmak={{ marginTop: 18 }}
-            oznaka="Kalorije za jednu porciju (upiši ručno)"
-            value={kcalTekst}
-            onChangeText={setKcalTekst}
-            keyboardType="decimal-pad"
-            placeholder="npr. 650"
+      {trebaKcal ? (
+        <Input
+          wrapStyle={{ marginTop: 14 }}
+          label="Kalorije za jednu porciju (upiši ručno)"
+          value={kcalTekst}
+          onChangeText={setKcalTekst}
+          keyboardType="decimal-pad"
+          placeholder="npr. 650"
+        />
+      ) : null}
+
+      <T sub weight="semibold" size={13} style={{ marginTop: 18, marginBottom: 10 }}>
+        Obrok
+      </T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {MEALS.map((m) => (
+          <Chip
+            key={m.key}
+            label={`${m.emoji} ${m.label}`}
+            active={obrok === m.key}
+            onPress={() => {
+              setObrok(m.key);
+              haptika('select');
+            }}
           />
-        )}
+        ))}
+      </View>
 
-        <Text style={s.oznaka}>Obrok</Text>
-        <Segmenti
-          stavke={MEALS.map((m) => ({ kljuc: m.key, naslov: m.label }))}
-          aktivan={obrok}
-          onOdabir={setObrok}
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 20 }}>
+        <T weight="semibold" style={{ flex: 1 }}>
+          Porcije
+        </T>
+        <IconButton
+          name="minus"
+          size={34}
+          bg={c.card2}
+          label="Manje porcija"
+          onPress={() => setPorcije((p) => Math.max(0.5, p - 0.5))}
         />
-
-        <View style={s.dvaStupca}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.oznaka}>Porcije</Text>
-            <View style={s.stepper}>
-              <Korak znak="−" oznaka="Manje porcija" onPress={() => setPorcije((p) => Math.max(0.5, p - 0.5))} />
-              <Text style={[TIP.vrijednost, s.stepVrijednost]}>{fmtPorcije(porcije)}</Text>
-              <Korak znak="+" oznaka="Više porcija" onPress={() => setPorcije((p) => Math.min(20, p + 0.5))} />
-            </View>
-          </View>
-          <View style={{ flex: 1.3 }}>
-            <Text style={s.oznaka}>Dan</Text>
-            <View style={s.stepper}>
-              <Korak znak="‹" oznaka="Prethodni dan" onPress={() => setDatum((d) => pomakni(d, -1))} />
-              <Text style={[TIP.jelo, s.stepVrijednost, { flex: 1 }]} numberOfLines={1}>
-                {relativniNaziv(datum)}
-              </Text>
-              <Korak znak="›" oznaka="Sljedeći dan" onPress={() => setDatum((d) => pomakni(d, 1))} />
-            </View>
-          </View>
-        </View>
-
-        <View style={s.zbroj}>
-          <Text style={TIP.sub}>Ukupno</Text>
-          <Text style={TIP.srednji}>
-            {valjane.length === 0 ? '—' : priblizno ? fmtKcal(zbroj) : fmtKcalTocno(zbroj)}
-          </Text>
-        </View>
-        {preskoceno.length > 0 && !trebaKcal && (
-          <Text style={[TIP.mali, { marginTop: 6 }]}>Bez podataka, neće se dodati: {preskoceno.join(', ')}.</Text>
-        )}
-
-        <Dugme
-          naslov={
-            valjane.length > 1
-              ? `Dodaj ${valjane.length} jela u ${uObrok(obrok)}`
-              : `Dodaj u ${uObrok(obrok)}`
-          }
-          onPress={dodaj}
-          disabled={valjane.length === 0}
-          style={{ marginTop: 18 }}
+        <T weight="heavy" size={16} center style={{ width: 70 }}>
+          {fmtPorcije(porcije)}
+        </T>
+        <IconButton
+          name="plus"
+          size={34}
+          bg={c.card2}
+          label="Više porcija"
+          onPress={() => setPorcije((p) => Math.min(20, p + 0.5))}
         />
-        <Dugme naslov="Odustani" onPress={onClose} varijanta="tekst" style={{ marginTop: 4 }} />
-      </ScrollView>
-    </Ladica>
+      </View>
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>
+        <T weight="semibold" style={{ flex: 1 }}>
+          Dan
+        </T>
+        <IconButton
+          name="chevronLeft"
+          size={34}
+          bg={c.card2}
+          label="Prethodni dan"
+          onPress={() => setDatum((d) => pomakni(d, -1))}
+        />
+        <T weight="heavy" size={16} center numberOfLines={1} style={{ width: 96 }}>
+          {relativniNaziv(datum)}
+        </T>
+        <IconButton
+          name="chevronRight"
+          size={34}
+          bg={c.card2}
+          label="Sljedeći dan"
+          onPress={() => setDatum((d) => pomakni(d, 1))}
+        />
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: c.card2,
+          borderRadius: 16,
+          padding: 14,
+          marginTop: 18,
+        }}>
+        <T weight="semibold" style={{ flex: 1 }}>
+          Ukupno
+        </T>
+        <T weight="heavy" size={20}>
+          {valjane.length === 0 ? '—' : priblizno ? fmtKcal(zbroj) : fmtKcalTocno(zbroj)}
+        </T>
+      </View>
+      {preskoceno.length > 0 && !trebaKcal ? (
+        <T faint size={12.5} style={{ marginTop: 8 }}>
+          Bez podataka, neće se dodati: {preskoceno.join(', ')}.
+        </T>
+      ) : null}
+
+      <Button
+        title={valjane.length > 1 ? `Dodaj ${valjane.length} jela u ${uObrok(obrok)}` : `Dodaj u ${uObrok(obrok)}`}
+        icon="plus"
+        onPress={dodaj}
+        disabled={valjane.length === 0}
+        style={{ marginTop: 20 }}
+      />
+    </Sheet>
   );
 }
-
-function Korak({ znak, oznaka, onPress }: { znak: string; oznaka: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityLabel={oznaka}
-      style={({ pressed }) => [s.korak, pressed && { opacity: 0.6 }]}>
-      <Text style={s.korakTekst}>{znak}</Text>
-    </Pressable>
-  );
-}
-
-const s = StyleSheet.create({
-  sadrzaj: { paddingHorizontal: PAD, paddingTop: 14, paddingBottom: 20 },
-  popis: { marginTop: 12, backgroundColor: COLORS.surface2, borderRadius: 16, paddingHorizontal: 14 },
-  redak: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },
-  redakCrta: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line },
-  oznaka: { ...TIP.mali, marginTop: 18, marginBottom: 8 },
-  dvaStupca: { flexDirection: 'row', gap: 16 },
-  stepper: { flexDirection: 'row', alignItems: 'center' },
-  korak: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.surface2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  korakTekst: { fontSize: 24, lineHeight: 28, fontWeight: '600', color: COLORS.text },
-  stepVrijednost: { minWidth: 48, textAlign: 'center' },
-  zbroj: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginTop: 22,
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.line,
-  },
-});

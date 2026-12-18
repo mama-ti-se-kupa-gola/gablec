@@ -1,164 +1,242 @@
+import Constants from 'expo-constants';
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+
 import { parseBroj } from '../lib/racun';
 import { useStore } from '../lib/store';
-import { PAD, TIP } from '../lib/stil';
-import { COLORS } from '../lib/theme';
+import { COLORS as c } from '../lib/theme';
 import { Mode } from '../lib/types';
-import { Dugme, Kartica, Polje, obavijesti, potvrdi } from './kontrole';
+import { Logo } from './Logo';
+import { Icon } from './Icon';
+import { Button, Card, Input, Row, Screen, SectionTitle, T, Toggle, useHaptika, usePotvrda, useToast } from './kontrole';
 
 const URL_KALKULATORA = 'https://www.calculator.net/calorie-calculator.html';
 
+// Postavke, složene kao u Postu: kartica na vrhu, odjeljci s ikonom i retci u karticama.
 export function PostavkeEkran() {
-  const { state, postaviMod, postaviCilj, obrisiSveUnose } = useStore();
+  const { state, postaviMod, postaviCilj, postaviVibraciju, obrisiSveUnose } = useStore();
+  const haptika = useHaptika();
+  const toast = useToast();
+  const { naoruzano, pokusaj } = usePotvrda();
   const [cilj, setCilj] = useState(state.goal !== null ? String(Math.round(state.goal)) : '');
+  const verzija = Constants.expoConfig?.version ?? '1.0.0';
+
+  function promijeniMod(mode: Mode) {
+    if (state.mode === mode) return;
+    postaviMod(mode);
+    haptika('select');
+  }
 
   function spremiCilj() {
     if (cilj.trim() === '') {
       postaviCilj(null);
-      obavijesti('Cilj uklonjen');
+      toast('Cilj uklonjen');
       return;
     }
     const n = parseBroj(cilj);
     if (n === null || n < 500 || n > 10000) {
-      obavijesti('Neispravan cilj', 'Upiši broj kalorija između 500 i 10000, npr. 2200.');
+      toast('Upiši broj između 500 i 10000, npr. 2200');
       return;
     }
     postaviCilj(Math.round(n));
-    obavijesti('Cilj spremljen', `Dnevni cilj: ${Math.round(n)} kcal.`);
+    setCilj(String(Math.round(n)));
+    haptika('success');
+    toast(`Cilj spremljen: ${Math.round(n)} kcal`);
   }
 
-  async function obrisiDnevnik() {
-    const n = state.entries.length;
-    if (n === 0) {
-      obavijesti('Dnevnik je već prazan');
+  function obrisiDnevnik() {
+    if (state.entries.length === 0) {
+      toast('Dnevnik je već prazan');
       return;
     }
-    if (await potvrdi('Obrisati cijeli dnevnik?', `Uklonit će se svih ${n} unosa. Ovo se ne može poništiti.`, 'Obriši sve')) {
+    pokusaj('dnevnik', () => {
       obrisiSveUnose();
-    }
+      haptika('medium');
+      toast('Dnevnik obrisan');
+    });
   }
 
   return (
-    <ScrollView contentContainerStyle={s.sadrzaj} keyboardShouldPersistTaps="handled">
-      <Text style={TIP.naslov}>Postavke</Text>
+    <Screen title="Postavke">
+      <Card style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <LinearGradient
+          colors={c.gradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="sparkle" size={22} color="#FFFFFF" fill />
+        </LinearGradient>
+        <View style={{ flex: 1 }}>
+          <T weight="heavy" size={16}>
+            Sve je besplatno
+          </T>
+          <T sub size={13}>
+            Bez reklama i bez računa. Podaci ostaju na ovom mobitelu.
+          </T>
+        </View>
+      </Card>
 
-      <Text style={s.odjeljak}>Način rada</Text>
-      <Kartica style={{ paddingVertical: 4 }}>
-        <Opcija
-          naslov="Samo menza"
-          opis="Pretraga jela i jelovnik, bez dnevnika."
-          aktivna={state.mode === 'menza'}
-          onPress={() => postaviMod('menza' as Mode)}
+      {/* Način rada */}
+      <SectionTitle title="Način rada" icon="layers" />
+      <Card style={{ padding: 0, overflow: 'hidden' }}>
+        <Row
+          emoji="🍽️"
+          title="Samo menza"
+          subtitle="Pretraga jela i jelovnik, bez dnevnika"
+          selected={state.mode === 'menza'}
+          onPress={() => promijeniMod('menza')}
+          right={<Kvacica aktivna={state.mode === 'menza'} />}
         />
-        <View style={s.crta} />
-        <Opcija
-          naslov="Menza + kalorijski dnevnik"
-          opis="Uz menzu možeš bilježiti obroke i pratiti dnevni cilj."
-          aktivna={state.mode === 'dnevnik'}
-          onPress={() => postaviMod('dnevnik' as Mode)}
+        <Row
+          emoji="📒"
+          title="Menza + kalorijski dnevnik"
+          subtitle="Uz menzu bilježi obroke i prati dnevni cilj"
+          selected={state.mode === 'dnevnik'}
+          onPress={() => promijeniMod('dnevnik')}
+          right={<Kvacica aktivna={state.mode === 'dnevnik'} />}
+          last
         />
-      </Kartica>
-      {state.mode === 'menza' && state.entries.length > 0 && (
-        <Text style={[TIP.mali, { marginTop: 10 }]}>
+      </Card>
+      {state.mode === 'menza' && state.entries.length > 0 ? (
+        <T faint size={12} style={{ marginTop: 8 }}>
           Tvoji unosi u dnevniku ostaju spremljeni i vratit će se kad opet uključiš dnevnik.
-        </Text>
-      )}
+        </T>
+      ) : null}
 
-      <Text style={s.odjeljak}>Dnevni cilj kalorija</Text>
-      <Kartica>
-        <Polje value={cilj} onChangeText={setCilj} keyboardType="number-pad" placeholder="npr. 2200" />
-        <Dugme naslov="Spremi cilj" onPress={spremiCilj} style={{ marginTop: 14 }} />
+      {/* Dnevni cilj */}
+      <SectionTitle title="Dnevni cilj kalorija" icon="flag" />
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Input
+            wrapStyle={{ flex: 1 }}
+            value={cilj}
+            onChangeText={setCilj}
+            keyboardType="number-pad"
+            placeholder="npr. 2200"
+            accessibilityLabel="Dnevni cilj kalorija"
+          />
+          <T sub weight="bold" size={16}>
+            kcal
+          </T>
+        </View>
+        <Button title="Spremi cilj" onPress={spremiCilj} style={{ marginTop: 14 }} />
         <Pressable
           onPress={() => Linking.openURL(URL_KALKULATORA)}
           hitSlop={8}
-          style={{ marginTop: 16, alignSelf: 'flex-start' }}>
-          <Text style={s.poveznica}>Ne znaš koliko ti treba? Izračunaj na calculator.net</Text>
+          accessibilityRole="link"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16 }}>
+          <T weight="semibold" size={14} color={c.primary} style={{ flexShrink: 1 }}>
+            Ne znaš koliko ti treba? Izračunaj na calculator.net
+          </T>
+          <Icon name="external" size={14} color={c.primary} />
         </Pressable>
-        <Text style={[TIP.mali, { marginTop: 6 }]}>Kalkulator otvara vanjsku stranicu. Njegove procjene su okvirne.</Text>
-      </Kartica>
+        <T faint size={12} style={{ marginTop: 6 }}>
+          Kalkulator otvara vanjsku stranicu. Njegove procjene su okvirne.
+        </T>
+      </Card>
 
-      {state.mode === 'dnevnik' && (
+      {/* Osjećaj */}
+      <SectionTitle title="Izgled i osjećaj" icon="palette" />
+      <Card style={{ padding: 0, overflow: 'hidden' }}>
+        <Row
+          icon="sparkle"
+          title="Vibracija pri dodiru"
+          subtitle="Lagane vibracije. Gablec nikad ne pušta zvukove."
+          right={
+            <Toggle
+              value={state.haptics}
+              onChange={(v) => {
+                postaviVibraciju(v);
+                if (v) haptika('select');
+              }}
+            />
+          }
+          last
+        />
+      </Card>
+
+      {/* Podaci */}
+      {state.mode === 'dnevnik' ? (
         <>
-          <Text style={s.odjeljak}>Podaci</Text>
-          <Kartica>
-            <View style={s.podatak}>
-              <Text style={TIP.tekst}>Unosa u dnevniku</Text>
-              <Text style={TIP.broj}>{state.entries.length}</Text>
-            </View>
-            <View style={s.podatak}>
-              <Text style={TIP.tekst}>Vlastitih jela</Text>
-              <Text style={TIP.broj}>{state.customFoods.length}</Text>
-            </View>
-            <Text style={[TIP.mali, { marginTop: 8 }]}>Sve se sprema samo na ovom uređaju. Nigdje se ne šalje.</Text>
-            <Dugme naslov="Obriši cijeli dnevnik" varijanta="opasnost" onPress={obrisiDnevnik} style={{ marginTop: 14 }} />
-          </Kartica>
+          <SectionTitle title="Tvoji podaci" icon="download" />
+          <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <Row
+              icon="calendar"
+              title="Unosa u dnevniku"
+              right={
+                <T weight="heavy" size={16}>
+                  {state.entries.length}
+                </T>
+              }
+            />
+            <Row
+              icon="fork"
+              title="Vlastitih jela"
+              right={
+                <T weight="heavy" size={16}>
+                  {state.customFoods.length}
+                </T>
+              }
+            />
+            <Row
+              icon="trash"
+              tint={c.danger}
+              title={naoruzano === 'dnevnik' ? 'Sigurno? Dodirni opet' : 'Obriši cijeli dnevnik'}
+              subtitle="Svi unosi iz dnevnika. Vlastita jela ostaju."
+              onPress={obrisiDnevnik}
+              last
+            />
+          </Card>
+          <T faint size={12} style={{ marginTop: 8 }}>
+            Sve se sprema samo na ovom uređaju. Nigdje se ne šalje.
+          </T>
         </>
-      )}
+      ) : null}
 
-      <Text style={s.odjeljak}>O aplikaciji</Text>
-      <Kartica>
-        <Text style={TIP.tekst}>
+      {/* O aplikaciji */}
+      <SectionTitle title="O aplikaciji" icon="info" />
+      <Card>
+        <T sub size={14} style={{ lineHeight: 20 }}>
           Studentski restoran Varaždin ne objavljuje nutritivne vrijednosti, pa ih ova aplikacija izračunava iz normativa
           jela (sastojci i gramaže) i prosječnih vrijednosti namirnica.
-        </Text>
-        <Text style={[TIP.tekst, { marginTop: 10 }]}>
+        </T>
+        <T sub size={14} style={{ marginTop: 10, lineHeight: 20 }}>
           Normativi jela (sastojci i gramaže) izvučeni su iz menzinog AI asistenta „Jelica“.
-        </Text>
-        <Text style={[TIP.tekst, { marginTop: 10 }]}>
+        </T>
+        <T sub size={14} style={{ marginTop: 10, lineHeight: 20 }}>
           Brojevi su procjene, ne mjerenja: stvarna vrijednost ovisi o pripremi i veličini porcije. Jela označena žuto ili
           crveno imaju nepotpune podatke ili grubu procjenu. Aplikacija nije medicinski savjet.
-        </Text>
-        <Text style={[TIP.tekst, { marginTop: 10 }]}>
+        </T>
+        <T sub size={14} style={{ marginTop: 10, lineHeight: 20 }}>
           Neslužbena aplikacija: nije povezana sa Studentskim centrom, a jelovnik se čita s njihove javne web stranice.
-        </Text>
-      </Kartica>
-    </ScrollView>
-  );
-}
+        </T>
+      </Card>
 
-function Opcija({
-  naslov,
-  opis,
-  aktivna,
-  onPress,
-}: {
-  naslov: string;
-  opis: string;
-  aktivna: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected: aktivna }}
-      style={({ pressed }) => [s.opcija, pressed && { opacity: 0.6 }]}>
-      <View style={[s.radio, aktivna && { borderColor: COLORS.accent }]}>{aktivna && <View style={s.radioTocka} />}</View>
-      <View style={{ flex: 1 }}>
-        <Text style={[TIP.tekst, { fontWeight: '600' }]}>{naslov}</Text>
-        <Text style={[TIP.sub, { marginTop: 2 }]}>{opis}</Text>
+      <View style={{ alignItems: 'center', marginTop: 28 }}>
+        <Logo size={18} />
+        <T faint size={12} center style={{ marginTop: 6 }}>
+          Verzija {verzija} · Besplatno{'\n'}Neslužbena aplikacija. Nije medicinski savjet.
+        </T>
       </View>
-    </Pressable>
+    </Screen>
   );
 }
 
-const s = StyleSheet.create({
-  sadrzaj: { paddingHorizontal: PAD, paddingTop: 8, paddingBottom: 32 },
-  odjeljak: { ...TIP.sekcija, marginTop: 26, marginBottom: 10 },
-  crta: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line },
-  opcija: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
-  radio: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: COLORS.hint,
-    marginRight: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioTocka: { width: 12, height: 12, borderRadius: 6, backgroundColor: COLORS.accent },
-  poveznica: { ...TIP.tekst, color: COLORS.accent, fontWeight: '600' },
-  podatak: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-});
+function Kvacica({ aktivna }: { aktivna: boolean }) {
+  return (
+    <View
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: aktivna ? c.primary : 'transparent',
+        borderWidth: aktivna ? 0 : 2,
+        borderColor: c.faint,
+      }}>
+      {aktivna ? <Icon name="check" size={14} color={c.onPrimary} strokeWidth={3} /> : null}
+    </View>
+  );
+}

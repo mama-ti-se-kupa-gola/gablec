@@ -1,8 +1,24 @@
+import {
+  Nunito_400Regular,
+  Nunito_600SemiBold,
+  Nunito_700Bold,
+  Nunito_800ExtraBold,
+  Nunito_900Black,
+  useFonts,
+} from '@expo-google-fonts/nunito';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
+import * as SystemUI from 'expo-system-ui';
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ToastProvider } from '../components/kontrole';
 import { StoreProvider } from '../lib/store';
-import { COLORS } from '../lib/theme';
+import { COLORS as c } from '../lib/theme';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // Aplikacija je samo tamna: boje su zadane ovdje i u lib/theme.ts, ne ovise o postavci telefona.
 const TEMA = {
@@ -10,37 +26,59 @@ const TEMA = {
   dark: true,
   colors: {
     ...DarkTheme.colors,
-    primary: COLORS.accent,
-    background: COLORS.bg,
-    card: COLORS.bg,
-    text: COLORS.text,
-    border: COLORS.line,
-    notification: COLORS.accent,
+    primary: c.primary,
+    background: c.bg,
+    card: c.bg,
+    text: c.text,
+    border: c.border,
+    notification: c.primary,
   },
 };
 
-// Korijenski raspored: sve ekrane omata "trgovina" s podacima i slaže ih u stog
-// (novi ekran dolazi preko prethodnog, a "natrag" ga skida).
-// Početni ekran (index) sam crta svoj vrh i donju traku s tabovima.
+// Korijenski raspored, kao u Postu: fontovi Nunito, ekrani bez sistemskog zaglavlja
+// (svaki ekran crta svoje) i kratka poruka pri vrhu koja se može prikazati s bilo kojeg ekrana.
 export default function RootLayout() {
+  const [fontoviUcitani, greskaFonta] = useFonts({
+    Nunito_400Regular,
+    Nunito_600SemiBold,
+    Nunito_700Bold,
+    Nunito_800ExtraBold,
+    Nunito_900Black,
+  });
+  const spremno = fontoviUcitani || greskaFonta !== null;
+
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (spremno) SplashScreen.hideAsync().catch(() => {});
+  }, [spremno]);
+
+  if (!spremno) return null;
+
   return (
-    <ThemeProvider value={TEMA}>
-      <StoreProvider>
-        <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: COLORS.bg },
-            headerTintColor: COLORS.text,
-            headerTitleStyle: { fontSize: 19, fontWeight: '700', color: COLORS.text },
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: COLORS.bg },
-          }}>
-          <Stack.Screen name="index" options={{ headerShown: false, title: 'M-cal' }} />
-          <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade' }} />
-          <Stack.Screen name="jelo/[id]" options={{ title: '' }} />
-          <Stack.Screen name="dodaj" options={{ title: 'Dodaj u dnevnik' }} />
-        </Stack>
-      </StoreProvider>
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <ThemeProvider value={TEMA}>
+        <StoreProvider>
+          <ToastProvider>
+            <View style={{ flex: 1, backgroundColor: c.bg }}>
+              <StatusBar style="light" />
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: c.bg },
+                  animation: 'slide_from_right',
+                }}>
+                <Stack.Screen name="index" options={{ animation: 'fade' }} />
+                <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
+                <Stack.Screen name="jelo/[id]" />
+                <Stack.Screen name="dodaj" options={{ animation: 'slide_from_bottom' }} />
+              </Stack>
+            </View>
+          </ToastProvider>
+        </StoreProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
