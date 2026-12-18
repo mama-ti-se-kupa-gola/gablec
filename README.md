@@ -2,6 +2,14 @@
 
 Neslužbena Android aplikacija koja prikazuje kalorije i makronutrijente jela iz Studentskog restorana Varaždin.
 
+<!-- Screenshotovi: slike su u mapi screenshots/ pored ovog README-a. Za novu sliku dodaj još jedan <img> redak. -->
+<p align="center">
+  <img src="screenshots/1-dnevnik.png" width="200" alt="Dnevnik">
+  <img src="screenshots/2-jelovnik.png" width="200" alt="Jelovnik">
+  <img src="screenshots/3-jela.png" width="200" alt="Jela iz menze">
+  <img src="screenshots/4-jelo.png" width="200" alt="Detalji jela">
+</p>
+
 ## Značajke
 
 - Popis svih jela iz menze s kalorijama i makronutrijentima (proteini, ugljikohidrati, masti)
@@ -13,7 +21,7 @@ Neslužbena Android aplikacija koja prikazuje kalorije i makronutrijente jela iz
 
 ## Preuzimanje
 
-Najnovija verzija: **[Releases](https://github.com/mama-ti-se-kupa-gola/m-cal/releases/latest)**
+Najnovija verzija: **[Releases](https://github.com/mama-ti-se-kupa-gola/gablec/releases/latest)**
 
 1. Na mobitelu preuzmi datoteku `Gablec-x.x.x.apk`
 2. Otvori je i, ako Android pita, dopusti instalaciju iz tog preglednika ili upravitelja datoteka
@@ -44,6 +52,8 @@ Aplikacija je napravljena u [Expo](https://expo.dev) / React Native.
 
     npm install
     npx expo start
+
+Aplikaciju zatim otvoriš skeniranjem QR koda u aplikaciji Expo Go.
 
 APK se radi s `npx eas-cli build -p android --profile apk`.
 
