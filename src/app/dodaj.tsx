@@ -1,16 +1,29 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 import { DodajLadica } from '../components/DodajLadica';
 import { ObrazacLadica, PodaciObrasca } from '../components/ObrazacLadica';
 import { StatusBadge } from '../components/StatusBadge';
-import { Dugme, KlizniSegmenti, Polje, potvrdi } from '../components/kontrole';
+import {
+  Button,
+  Card,
+  IconButton,
+  Input,
+  PressableScale,
+  ScreenHeader,
+  Segmented,
+  T,
+  useHaptika,
+  usePotvrda,
+  useToast,
+} from '../components/kontrole';
+import { danas, relativniNaziv } from '../lib/datum';
 import { JELA, trazi, uStavku } from '../lib/jela';
 import { idi, nazad } from '../lib/nav';
 import { useStore } from '../lib/store';
-import { PAD, TIP } from '../lib/stil';
-import { danas, relativniNaziv } from '../lib/datum';
-import { COLORS, fmtGrama, fmtKcal, fmtKcalTocno, uObrok } from '../lib/theme';
+import { COLORS as c, fmtGrama, fmtKcal, fmtKcalTocno, uObrok } from '../lib/theme';
 import { CustomFood, Jelo, MealKey, Stavka } from '../lib/types';
 
 // Ekran "Dodaj u dnevnik": pretraga jela iz menze i vlastitih jela, novo jelo, ručni unos.
@@ -30,6 +43,10 @@ export default function Dodaj() {
   const datum = typeof params.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : undefined;
 
   const { state, dodajVlastitoJelo, obrisiVlastitoJelo } = useStore();
+  const insets = useSafeAreaInsets();
+  const haptika = useHaptika();
+  const toast = useToast();
+  const { naoruzano, pokusaj } = usePotvrda();
   const [upit, setUpit] = useState('');
   const [filter, setFilter] = useState<Filter>('sve');
   const [stavka, setStavka] = useState<Stavka | null>(null);
@@ -47,6 +64,7 @@ export default function Dodaj() {
   const rezultati = trazi(upit, sva);
 
   function dodajIzRetka(r: Redak) {
+    haptika('light');
     if (r.vrsta === 'menza') {
       setStavka(uStavku(r.jelo));
     } else {
@@ -55,10 +73,13 @@ export default function Dodaj() {
     }
   }
 
-  async function obrisi(j: CustomFood) {
-    if (await potvrdi('Obrisati jelo?', `„${j.name}“ će biti uklonjeno iz tvojih jela. Postojeći unosi u dnevniku ostaju.`)) {
+  // Samo vlastita jela se mogu brisati. Postojeći unosi u dnevniku ostaju.
+  function obrisi(j: CustomFood) {
+    pokusaj(j.id, () => {
       obrisiVlastitoJelo(j.id);
-    }
+      haptika('medium');
+      toast('Jelo obrisano');
+    });
   }
 
   function spremiObrazac(p: PodaciObrasca) {
@@ -72,99 +93,139 @@ export default function Dodaj() {
   }
 
   return (
-    <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: obrok ? `Dodaj u ${uObrok(obrok)}` : 'Dodaj u dnevnik' }} />
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
       <FlatList
         data={rezultati}
         keyExtractor={(r) => r.kljuc}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={s.popis}
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingTop: insets.top + 4, paddingHorizontal: 20, paddingBottom: insets.bottom + 40 }}
+        ItemSeparatorComponent={Razmak}
         ListHeaderComponent={
-          <View style={{ marginBottom: 6 }}>
-            {datum && datum !== danas() && (
-              <Text style={[TIP.sub, { marginBottom: 12 }]}>Dodaješ za dan: {relativniNaziv(datum)}.</Text>
-            )}
-            <View style={s.gumbi}>
-              <Dugme naslov="Novo jelo" varijanta="sekundarno" onPress={() => setObrazac('jelo')} style={{ flex: 1 }} />
-              <Dugme naslov="Ručni unos" varijanta="sekundarno" onPress={() => setObrazac('rucno')} style={{ flex: 1 }} />
+          <View style={{ marginBottom: 12 }}>
+            <ScreenHeader
+              title={obrok ? `Dodaj u ${uObrok(obrok)}` : 'Dodaj u dnevnik'}
+              right={<IconButton name="close" size={38} onPress={nazad} label="Zatvori" />}
+            />
+            {datum && datum !== danas() ? (
+              <T sub weight="semibold" size={14}>
+                Za dan: {relativniNaziv(datum)}
+              </T>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              <Button title="Novo jelo" icon="plus" variant="soft" small onPress={() => setObrazac('jelo')} style={{ flex: 1 }} />
+              <Button title="Ručni unos" icon="pencil" variant="soft" small onPress={() => setObrazac('rucno')} style={{ flex: 1 }} />
             </View>
-            <Polje
-              razmak={{ marginTop: 16 }}
+            <Input
+              wrapStyle={{ marginTop: 14 }}
+              bg={c.card}
+              icon="search"
               value={upit}
               onChangeText={setUpit}
               placeholder="Traži jelo"
               autoCorrect={false}
               autoCapitalize="none"
             />
-            <View style={{ marginTop: 12 }}>
-              <KlizniSegmenti
-                stavke={[
-                  { kljuc: 'sve', naslov: 'Sva' },
-                  { kljuc: 'menza', naslov: 'Menza' },
-                  { kljuc: 'moja', naslov: `Moja jela (${state.customFoods.length})` },
-                ]}
-                aktivan={filter}
-                onOdabir={setFilter}
-                promjenaNakonAnimacije
-              />
-            </View>
+            <Segmented
+              style={{ marginTop: 12 }}
+              options={[
+                { value: 'sve', label: 'Sva' },
+                { value: 'menza', label: 'Menza' },
+                { value: 'moja', label: `Moja jela (${state.customFoods.length})` },
+              ]}
+              value={filter}
+              onChange={setFilter}
+              odgodi
+            />
           </View>
         }
         ListEmptyComponent={
-          <View style={{ marginTop: 28 }}>
+          <Card style={{ alignItems: 'center', paddingVertical: 28 }}>
             {filter === 'moja' && upit === '' ? (
               <>
-                <Text style={TIP.tekst}>Još nemaš vlastitih jela.</Text>
-                <Text style={[TIP.sub, { marginTop: 4 }]}>Gumbom „Novo jelo“ dodaj jelo koje često jedeš.</Text>
+                <T size={30}>🍳</T>
+                <T sub size={14} center style={{ marginTop: 8 }}>
+                  Još nemaš vlastitih jela.{'\n'}Dodaj jelo koje često jedeš.
+                </T>
+                <Button
+                  title="Novo jelo"
+                  small
+                  variant="soft"
+                  icon="plus"
+                  onPress={() => setObrazac('jelo')}
+                  style={{ marginTop: 14, paddingHorizontal: 18 }}
+                />
               </>
             ) : (
               <>
-                <Text style={TIP.tekst}>Ništa nije pronađeno.</Text>
-                <Text style={[TIP.sub, { marginTop: 4 }]}>Pokušaj kraću riječ ili drukčije napisanu.</Text>
+                <T size={30}>🔍</T>
+                <T sub size={14} center style={{ marginTop: 8 }}>
+                  Ništa nije pronađeno.{'\n'}Pokušaj kraću riječ ili drukčije napisanu.
+                </T>
               </>
             )}
-          </View>
+          </Card>
         }
         renderItem={({ item }) => (
-          <Pressable onPress={() => dodajIzRetka(item)} style={({ pressed }) => [s.redak, pressed && { opacity: 0.6 }]}>
-            <View style={{ flex: 1, paddingRight: 12 }}>
-              <Text style={TIP.jelo}>{item.name}</Text>
+          <PressableScale onPress={() => dodajIzRetka(item)} scaleTo={0.98} accessibilityRole="button">
+            <Card style={{ paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <T weight="bold" size={16}>
+                  {item.name}
+                </T>
+                {item.vrsta === 'menza' ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                    <T faint weight="semibold" size={12}>
+                      Menza
+                    </T>
+                    <StatusBadge status={item.jelo.status} napomena={item.jelo.note} kratko />
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                    <T weight="bold" size={12} color={c.primary}>
+                      Moje jelo
+                    </T>
+                    <T faint weight="semibold" size={12}>
+                      P {fmtGrama(item.jelo.protein)}   UH {fmtGrama(item.jelo.carbs)}   M {fmtGrama(item.jelo.fat)}
+                    </T>
+                  </View>
+                )}
+              </View>
 
-              {item.vrsta === 'menza' ? (
-                <View style={s.oznake}>
-                  <Text style={TIP.mali}>Menza</Text>
-                  <StatusBadge status={item.jelo.status} napomena={item.jelo.note} kratko />
-                </View>
-              ) : (
-                <View style={s.oznake}>
-                  <Text style={[TIP.mali, { color: COLORS.text }]}>Moje jelo</Text>
-                  <Text style={TIP.mali}>
-                    P {fmtGrama(item.jelo.protein)}   UH {fmtGrama(item.jelo.carbs)}   M {fmtGrama(item.jelo.fat)}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={item.vrsta === 'menza' && item.jelo.kcal === null ? TIP.mali : TIP.broj}>
-                {item.vrsta === 'menza'
-                  ? item.jelo.kcal === null
-                    ? 'nema podataka'
-                    : fmtKcal(item.jelo.kcal)
-                  : fmtKcalTocno(item.jelo.kcal)}
-              </Text>
-              {item.vrsta === 'menza' ? (
-                <Pressable onPress={() => idi(`/jelo/${item.jelo.id}`)} hitSlop={10}>
-                  <Text style={s.manjaPoveznica}>Detalji</Text>
-                </Pressable>
-              ) : (
-                // Samo vlastita jela se mogu brisati; jela iz menze nemaju gumb za brisanje.
-                <Pressable onPress={() => obrisi(item.jelo)} hitSlop={10}>
-                  <Text style={s.manjaPoveznica}>Obriši</Text>
-                </Pressable>
-              )}
-            </View>
-          </Pressable>
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                <T
+                  weight={item.vrsta === 'menza' && item.jelo.kcal === null ? 'semibold' : 'bold'}
+                  size={item.vrsta === 'menza' && item.jelo.kcal === null ? 12.5 : 15}
+                  color={item.vrsta === 'menza' && item.jelo.kcal === null ? c.faint : c.text}>
+                  {item.vrsta === 'menza'
+                    ? item.jelo.kcal === null
+                      ? 'nema podataka'
+                      : fmtKcal(item.jelo.kcal)
+                    : fmtKcalTocno(item.jelo.kcal)}
+                </T>
+                {item.vrsta === 'menza' ? (
+                  <Pressable onPress={() => idi(`/jelo/${item.jelo.id}`)} hitSlop={10} accessibilityRole="link">
+                    <T weight="bold" size={13} color={c.primary}>
+                      Detalji
+                    </T>
+                  </Pressable>
+                ) : naoruzano === item.jelo.id ? (
+                  <PressableScale
+                    onPress={() => obrisi(item.jelo)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Potvrdi brisanje: ${item.name}`}
+                    style={{ height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: 'rgba(248,113,113,0.14)', justifyContent: 'center' }}>
+                    <T weight="bold" size={13} color={c.danger}>
+                      Obriši?
+                    </T>
+                  </PressableScale>
+                ) : (
+                  <IconButton name="trash" size={30} bg={c.card2} color={c.faint} onPress={() => obrisi(item.jelo)} label={`Obriši ${item.name}`} />
+                )}
+              </View>
+            </Card>
+          </PressableScale>
         )}
       />
 
@@ -181,16 +242,6 @@ export default function Dodaj() {
   );
 }
 
-const s = StyleSheet.create({
-  popis: { paddingHorizontal: PAD, paddingTop: 8, paddingBottom: 80 },
-  gumbi: { flexDirection: 'row', gap: 12 },
-  redak: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.line,
-  },
-  oznake: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, flexWrap: 'wrap' },
-  manjaPoveznica: { ...TIP.mali, color: COLORS.accent, fontWeight: '600', marginTop: 8 },
-});
+function Razmak() {
+  return <View style={{ height: 8 }} />;
+}

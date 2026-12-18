@@ -1,4 +1,4 @@
-# M-cal
+# Gablec
 
 Neslužbena Android aplikacija koja prikazuje kalorije i makronutrijente jela iz Studentskog restorana Varaždin.
 
@@ -15,7 +15,7 @@ Neslužbena Android aplikacija koja prikazuje kalorije i makronutrijente jela iz
 
 Najnovija verzija: **[Releases](https://github.com/mama-ti-se-kupa-gola/m-cal/releases/latest)**
 
-1. Na mobitelu preuzmi datoteku `M-cal-x.x.x.apk`
+1. Na mobitelu preuzmi datoteku `Gablec-x.x.x.apk`
 2. Otvori je i, ako Android pita, dopusti instalaciju iz tog preglednika ili upravitelja datoteka
 3. Ako Play Protect upozori na nepoznatu aplikaciju, odaberi *Više detalja → Ipak instaliraj*
 
@@ -36,7 +36,7 @@ Menza ne objavljuje nutritivne vrijednosti, pa ih aplikacija izračunava iz norm
 
 ## Napomena
 
-M-cal nije službena aplikacija i nije povezana sa Studentskim centrom ni Studentskim restoranom Varaždin. Sve vrijednosti su procjene: stvarne kalorije ovise o pripremi i veličini porcije. Aplikacija nije medicinski savjet.
+Gablec nije službena aplikacija i nije povezana sa Studentskim centrom ni Studentskim restoranom Varaždin. Sve vrijednosti su procjene: stvarne kalorije ovise o pripremi i veličini porcije. Aplikacija nije medicinski savjet.
 
 ## Za developere
 

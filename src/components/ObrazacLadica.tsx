@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
+
 import { parseBroj } from '../lib/racun';
-import { PAD, TIP } from '../lib/stil';
-import { Dugme, Ladica, Polje, obavijesti } from './kontrole';
+import { Button, Input, Sheet, T, useToast } from './kontrole';
 
 // Obrazac za upis vlastitog jela ili jednokratnog ručnog unosa.
 export type PodaciObrasca = {
@@ -21,6 +21,7 @@ type Props = {
 };
 
 export function ObrazacLadica({ visible, vrsta, onClose, onSpremi }: Props) {
+  const toast = useToast();
   const [naziv, setNaziv] = useState('');
   const [kcal, setKcal] = useState('');
   const [protein, setProtein] = useState('');
@@ -40,11 +41,11 @@ export function ObrazacLadica({ visible, vrsta, onClose, onSpremi }: Props) {
   function spremi() {
     const k = parseBroj(kcal);
     if (vrsta === 'jelo' && naziv.trim() === '') {
-      obavijesti('Fali naziv', 'Upiši naziv jela.');
+      toast('Upiši naziv jela');
       return;
     }
     if (k === null) {
-      obavijesti('Fale kalorije', 'Upiši broj kalorija (npr. 450).');
+      toast('Upiši broj kalorija, npr. 450');
       return;
     }
     // Makronutrijenti su neobavezni: prazno polje = nepoznato (ne nula)
@@ -53,7 +54,7 @@ export function ObrazacLadica({ visible, vrsta, onClose, onSpremi }: Props) {
     const u = mak(carbs);
     const m = mak(fat);
     if ((protein.trim() !== '' && p === null) || (carbs.trim() !== '' && u === null) || (fat.trim() !== '' && m === null)) {
-      obavijesti('Neispravan broj', 'Makronutrijenti moraju biti brojevi (ili ih ostavi prazne).');
+      toast('Makronutrijenti moraju biti brojevi');
       return;
     }
     onSpremi({
@@ -66,44 +67,59 @@ export function ObrazacLadica({ visible, vrsta, onClose, onSpremi }: Props) {
   }
 
   return (
-    <Ladica visible={visible} onClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.sadrzaj}>
-        <Text style={TIP.sekcija}>{vrsta === 'jelo' ? 'Novo vlastito jelo' : 'Ručni unos'}</Text>
-        <Text style={[TIP.sub, { marginTop: 6 }]}>
-          {vrsta === 'jelo'
-            ? 'Vrijednosti upiši za jednu porciju. Jelo ostaje spremljeno pa ga možeš opet dodavati, a možeš ga i obrisati.'
-            : 'Jednokratni unos koji se ne sprema u popis jela.'}
-        </Text>
+    <Sheet visible={visible} onClose={onClose} title={vrsta === 'jelo' ? 'Novo vlastito jelo' : 'Ručni unos'}>
+      <T sub size={14} style={{ lineHeight: 20 }}>
+        {vrsta === 'jelo'
+          ? 'Vrijednosti upiši za jednu porciju. Jelo ostaje spremljeno pa ga možeš opet dodavati, a možeš ga i obrisati.'
+          : 'Jednokratni unos koji se ne sprema u popis jela.'}
+      </T>
 
-        <Polje
-          razmak={{ marginTop: 18 }}
-          oznaka={vrsta === 'jelo' ? 'Naziv' : 'Naziv (neobavezno)'}
-          value={naziv}
-          onChangeText={setNaziv}
-          placeholder="npr. Zobene pahuljice s mlijekom"
-        />
-        <Polje
-          razmak={{ marginTop: 14 }}
-          oznaka="Kalorije (kcal) za jednu porciju"
-          value={kcal}
-          onChangeText={setKcal}
+      <Input
+        wrapStyle={{ marginTop: 18 }}
+        label={vrsta === 'jelo' ? 'Naziv' : 'Naziv (neobavezno)'}
+        value={naziv}
+        onChangeText={setNaziv}
+        placeholder="npr. Zobene pahuljice s mlijekom"
+      />
+      <Input
+        wrapStyle={{ marginTop: 14 }}
+        label="Kalorije (kcal) za jednu porciju"
+        value={kcal}
+        onChangeText={setKcal}
+        keyboardType="decimal-pad"
+        placeholder="npr. 350"
+      />
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+        <Input
+          wrapStyle={{ flex: 1 }}
+          label="Proteini (g)"
+          value={protein}
+          onChangeText={setProtein}
           keyboardType="decimal-pad"
-          placeholder="npr. 350"
+          placeholder="—"
         />
-        <View style={s.makroi}>
-          <Polje razmak={{ flex: 1 }} oznaka="Proteini (g)" value={protein} onChangeText={setProtein} keyboardType="decimal-pad" placeholder="neobavezno" />
-          <Polje razmak={{ flex: 1 }} oznaka="Ugljikoh. (g)" value={carbs} onChangeText={setCarbs} keyboardType="decimal-pad" placeholder="neobavezno" />
-          <Polje razmak={{ flex: 1 }} oznaka="Masti (g)" value={fat} onChangeText={setFat} keyboardType="decimal-pad" placeholder="neobavezno" />
-        </View>
+        <Input
+          wrapStyle={{ flex: 1 }}
+          label="Ugljikoh. (g)"
+          value={carbs}
+          onChangeText={setCarbs}
+          keyboardType="decimal-pad"
+          placeholder="—"
+        />
+        <Input
+          wrapStyle={{ flex: 1 }}
+          label="Masti (g)"
+          value={fat}
+          onChangeText={setFat}
+          keyboardType="decimal-pad"
+          placeholder="—"
+        />
+      </View>
+      <T faint size={12} style={{ marginTop: 8 }}>
+        Makronutrijenti su neobavezni.
+      </T>
 
-        <Dugme naslov={vrsta === 'jelo' ? 'Spremi jelo' : 'Nastavi'} onPress={spremi} style={{ marginTop: 22 }} />
-        <Dugme naslov="Odustani" onPress={onClose} varijanta="tekst" style={{ marginTop: 4 }} />
-      </ScrollView>
-    </Ladica>
+      <Button title={vrsta === 'jelo' ? 'Spremi jelo' : 'Nastavi'} onPress={spremi} style={{ marginTop: 20 }} />
+    </Sheet>
   );
 }
-
-const s = StyleSheet.create({
-  sadrzaj: { paddingHorizontal: PAD, paddingTop: 22, paddingBottom: 32 },
-  makroi: { flexDirection: 'row', gap: 14, marginTop: 14 },
-});

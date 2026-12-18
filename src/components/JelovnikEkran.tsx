@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, View } from 'react-native';
+
 import { DodajLadica } from './DodajLadica';
+import { Icon } from './Icon';
 import { StatusBadge } from './StatusBadge';
-import { Dugme, Kartica, OkruglaTipka, Segmenti } from './kontrole';
+import { Button, Card, Divider, FadeIn, IconButton, MiniStat, Screen, Segmented, T, useHaptika } from './kontrole';
 import { danas, formatDatum, relativniNaziv } from '../lib/datum';
 import { uStavku } from '../lib/jela';
 import { Jelovnik, URL_JELOVNIKA, osvjezi, ucitajSpremljeno } from '../lib/jelovnik';
@@ -10,8 +12,7 @@ import { MenuDan, MenuObrokKey, MenuOpcija } from '../lib/jelovnik-parser';
 import { StavkaMenija, nadjiJelo, zbrojiOpciju } from '../lib/mapiranje';
 import { idi } from '../lib/nav';
 import { useStore } from '../lib/store';
-import { PAD, RADIUS, TIP } from '../lib/stil';
-import { COLORS, STATUS, fmtGrama, fmtKcal, nazivObroka, uObrok } from '../lib/theme';
+import { COLORS as c, STATUS, fmtGrama, fmtKcal, nazivObroka, uObrok } from '../lib/theme';
 import { MealKey, Stavka } from '../lib/types';
 
 // Jelovnik menze (danas i sutra) s izračunatim kalorijama za svaki meni.
@@ -41,6 +42,7 @@ function fmtVrijeme(ms: number): string {
 
 export function JelovnikEkran() {
   const { state } = useStore();
+  const haptika = useHaptika();
   const imaDnevnik = state.mode === 'dnevnik';
 
   const [jelovnik, setJelovnik] = useState<Jelovnik>({ dani: [], dohvaceno: null });
@@ -84,6 +86,7 @@ export function JelovnikEkran() {
   const obrok = dostupniObroci.find((o) => o.obrok === obrokKey) ?? null;
 
   function otvoriDodavanje(naslov: string, stavke: Stavka[]) {
+    haptika('light');
     setLadica({ naslov, stavke });
   }
 
@@ -95,150 +98,225 @@ export function JelovnikEkran() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView
-        contentContainerStyle={s.sadrzaj}
+      <Screen
+        title="Jelovnik"
+        right={
+          <IconButton
+            name="external"
+            size={38}
+            color={c.sub}
+            onPress={() => Linking.openURL(URL_JELOVNIKA)}
+            label="Otvori web stranicu menze"
+          />
+        }
         refreshControl={
           <RefreshControl
             refreshing={ucitava}
             onRefresh={osvjeziSve}
-            colors={[COLORS.onAccent]}
-            progressBackgroundColor={COLORS.accent}
-            tintColor={COLORS.accent}
+            colors={[c.onPrimary]}
+            progressBackgroundColor={c.primary}
+            tintColor={c.primary}
           />
         }>
-        <Text style={TIP.naslov}>Jelovnik</Text>
-
-        {greska !== null && (
-          <View style={s.greska}>
-            <Text style={TIP.tekst}>{greska}</Text>
-            {jelovnik.dohvaceno !== null && (
-              <Text style={[TIP.sub, { marginTop: 4 }]}>
-                Prikazujem spremljeni jelovnik od {fmtVrijeme(jelovnik.dohvaceno)}.
-              </Text>
-            )}
-          </View>
-        )}
+        {greska !== null ? (
+          <Card style={{ marginTop: 8, flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                backgroundColor: STATUS.incomplete.tint,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <Icon name="info" size={18} color={c.warning} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T weight="semibold" size={14.5}>
+                {greska}
+              </T>
+              {jelovnik.dohvaceno !== null ? (
+                <T sub size={13} style={{ marginTop: 4 }}>
+                  Prikazujem spremljeni jelovnik od {fmtVrijeme(jelovnik.dohvaceno)}.
+                </T>
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
 
         {dan === null ? (
-          <Kartica style={{ marginTop: 16 }}>
-            <Text style={TIP.sekcija}>{ucitava ? 'Učitavam jelovnik…' : 'Jelovnik nije dostupan'}</Text>
-            {!ucitava && (
-              <Text style={[TIP.sub, { marginTop: 8 }]}>
-                Povuci prema dolje za ponovni pokušaj ili otvori web stranicu menze. Jelovnik obično objave za današnji i
-                sutrašnji dan.
-              </Text>
+          <Card style={{ marginTop: 12, alignItems: 'center', paddingVertical: 28 }}>
+            {ucitava ? (
+              <>
+                <ActivityIndicator color={c.primary} />
+                <T sub size={14} style={{ marginTop: 12 }}>
+                  Učitavam jelovnik…
+                </T>
+              </>
+            ) : (
+              <>
+                <T size={30}>🗓️</T>
+                <T weight="bold" size={17} style={{ marginTop: 8 }}>
+                  Jelovnik nije dostupan
+                </T>
+                <T sub size={14} center style={{ marginTop: 6 }}>
+                  Povuci prema dolje za ponovni pokušaj ili otvori web stranicu menze. Jelovnik obično objave za današnji
+                  i sutrašnji dan.
+                </T>
+              </>
             )}
-          </Kartica>
+          </Card>
         ) : (
           <>
-            <Segmenti
-              style={{ marginTop: 14 }}
-              stavke={jelovnik.dani.map((d) => ({ kljuc: d.datum, naslov: relativniNaziv(d.datum) }))}
-              aktivan={datum}
-              onOdabir={setOdabraniDan}
+            <Segmented
+              style={{ marginTop: 8 }}
+              options={jelovnik.dani.map((d) => ({ value: d.datum, label: relativniNaziv(d.datum) }))}
+              value={dan.datum}
+              onChange={setOdabraniDan}
+              odgodi
             />
-            <Text style={[TIP.sub, { marginTop: 8, marginLeft: 4 }]}>{formatDatum(dan.datum)}</Text>
+            <T faint weight="semibold" size={12.5} style={{ marginTop: 8, marginLeft: 4 }}>
+              {formatDatum(dan.datum)}
+            </T>
 
-            <Segmenti
-              style={{ marginTop: 12 }}
-              stavke={dostupniObroci.map((o) => ({ kljuc: o.obrok, naslov: nazivObroka(OBROK_KEYS[o.obrok]) }))}
-              aktivan={obrokKey}
-              onOdabir={setOdabraniObrok}
-            />
+            {obrokKey !== null ? (
+              <Segmented
+                style={{ marginTop: 10 }}
+                options={dostupniObroci.map((o) => ({ value: o.obrok, label: nazivObroka(OBROK_KEYS[o.obrok]) }))}
+                value={obrokKey}
+                onChange={setOdabraniObrok}
+                odgodi
+              />
+            ) : null}
 
-            {obrok?.opcije.map((opcija) => {
+            {obrok?.opcije.map((opcija, oi) => {
               const stavke: StavkaMenija[] = opcija.stavke.map((naziv) => ({ naziv, jelo: nadjiJelo(naziv) }));
               const jeNarudzba = opcija.vrsta === 'narudzba';
               const zbroj = zbrojiOpciju(stavke);
               const imaZbroj = !jeNarudzba && zbroj.brojUracunatih > 0;
               return (
-                <Kartica key={opcija.oznaka} style={{ marginTop: 16 }}>
-                  <View style={s.opcijaZaglavlje}>
-                    <Text style={TIP.sekcija}>{nazivOpcije(opcija)}</Text>
-                    {imaZbroj && <Text style={TIP.srednji}>{fmtKcal(zbroj.kcal)}</Text>}
-                  </View>
+                <FadeIn key={`${dan.datum}-${obrokKey}-${opcija.oznaka}`} delay={Math.min(oi, 6) * 50}>
+                  <Card style={{ marginTop: 14 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <T weight="heavy" size={19} style={{ flex: 1 }}>
+                        {nazivOpcije(opcija)}
+                      </T>
+                      {imaZbroj ? (
+                        <T weight="heavy" size={19} style={{ fontVariant: ['tabular-nums'] }}>
+                          {fmtKcal(zbroj.kcal)}
+                        </T>
+                      ) : null}
+                    </View>
 
-                  {imaZbroj && (
-                    <>
-                      <View style={{ marginTop: 8 }}>
-                        <StatusBadge status={zbroj.status} />
-                      </View>
-                      <View style={s.makroi}>
-                        <Makro naziv="Proteini" v={fmtGrama(zbroj.protein)} />
-                        <Makro naziv="Ugljikohidrati" v={fmtGrama(zbroj.carbs)} />
-                        <Makro naziv="Masti" v={fmtGrama(zbroj.fat)} />
-                      </View>
-                    </>
-                  )}
-
-                  <View style={s.stavke}>
-                    {stavke.map((st, i) => {
-                      const meta = st.jelo ? STATUS[st.jelo.status] : STATUS.manual;
-                      const kcal = st.jelo?.kcal ?? null;
-                      return (
-                        <View key={i} style={[s.stavka, i > 0 && s.stavkaCrta]}>
-                          <Pressable
-                            onPress={() => st.jelo && idi(`/jelo/${st.jelo.id}`)}
-                            disabled={!st.jelo}
-                            accessibilityRole={st.jelo ? 'link' : undefined}
-                            style={({ pressed }) => [s.stavkaGlavno, pressed && { opacity: 0.6 }]}>
-                            <View style={[s.tocka, { backgroundColor: meta.color }]} />
-                            <Text style={[TIP.tekst, { flex: 1, paddingRight: 10 }]}>{st.naziv}</Text>
-                            <Text style={kcal === null ? TIP.mali : TIP.broj}>
-                              {kcal === null ? 'nema podataka' : fmtKcal(kcal)}
-                            </Text>
-                          </Pressable>
-                          {imaDnevnik && (
-                            <View style={{ marginLeft: 12 }}>
-                              <OkruglaTipka
-                                znak="+"
-                                velicina={32}
-                                oznaka={`Dodaj ${st.naziv} u dnevnik`}
-                                onPress={() => otvoriDodavanje(st.naziv, [stavkaZaDodati(st)])}
-                              />
-                            </View>
-                          )}
+                    {imaZbroj ? (
+                      <>
+                        <View style={{ marginTop: 8 }}>
+                          <StatusBadge status={zbroj.status} />
                         </View>
-                      );
-                    })}
-                  </View>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            marginTop: 12,
+                            paddingTop: 12,
+                            borderTopWidth: 1,
+                            borderTopColor: c.border,
+                          }}>
+                          <MiniStat label="Proteini" value={fmtGrama(zbroj.protein)} />
+                          <MiniStat label="Ugljikohidrati" value={fmtGrama(zbroj.carbs)} />
+                          <MiniStat label="Masti" value={fmtGrama(zbroj.fat)} />
+                        </View>
+                      </>
+                    ) : null}
 
-                  {!jeNarudzba && zbroj.neuracunato.length > 0 && (
-                    <Text style={[TIP.mali, { marginTop: 10 }]}>
-                      Nije uračunato (nema podataka): {zbroj.neuracunato.join(', ')}.
-                    </Text>
-                  )}
-                  {jeNarudzba && (
-                    <Text style={[TIP.mali, { marginTop: 10 }]}>Svako jelo se naručuje zasebno, pa zbroja nema.</Text>
-                  )}
+                    <View style={{ marginTop: 12, backgroundColor: c.card2, borderRadius: 16, paddingHorizontal: 12 }}>
+                      {stavke.map((st, i) => {
+                        const meta = st.jelo ? STATUS[st.jelo.status] : STATUS.manual;
+                        const kcal = st.jelo?.kcal ?? null;
+                        return (
+                          <View key={i}>
+                            {i > 0 ? <Divider /> : null}
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                              <Pressable
+                                onPress={() => st.jelo && idi(`/jelo/${st.jelo.id}`)}
+                                disabled={!st.jelo}
+                                accessibilityRole={st.jelo ? 'link' : undefined}
+                                style={({ pressed }) => [
+                                  { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
+                                  pressed && { opacity: 0.6 },
+                                ]}>
+                                <View style={{ width: 8, height: 8, borderRadius: 4, marginRight: 10, backgroundColor: meta.color }} />
+                                <T weight="semibold" size={14.5} style={{ flex: 1, paddingRight: 10 }}>
+                                  {st.naziv}
+                                </T>
+                                <T weight={kcal === null ? 'semibold' : 'bold'} size={kcal === null ? 12 : 14} color={kcal === null ? c.faint : c.text}>
+                                  {kcal === null ? 'nema podataka' : fmtKcal(kcal)}
+                                </T>
+                              </Pressable>
+                              {imaDnevnik ? (
+                                <View style={{ marginLeft: 10 }}>
+                                  <IconButton
+                                    name="plus"
+                                    size={30}
+                                    bg={c.primarySoft}
+                                    color={c.primary}
+                                    label={`Dodaj ${st.naziv} u dnevnik`}
+                                    onPress={() => otvoriDodavanje(st.naziv, [stavkaZaDodati(st)])}
+                                  />
+                                </View>
+                              ) : null}
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
 
-                  {imaDnevnik && imaZbroj && (
-                    <Dugme
-                      naslov={obrokKey ? `Dodaj cijeli obrok u ${uObrok(OBROK_KEYS[obrokKey])}` : 'Dodaj cijeli obrok'}
-                      onPress={() => otvoriDodavanje(nazivOpcije(opcija), stavke.map(stavkaZaDodati))}
-                      style={{ marginTop: 16 }}
-                    />
-                  )}
-                </Kartica>
+                    {!jeNarudzba && zbroj.neuracunato.length > 0 ? (
+                      <T faint size={12.5} style={{ marginTop: 10 }}>
+                        Nije uračunato (nema podataka): {zbroj.neuracunato.join(', ')}.
+                      </T>
+                    ) : null}
+                    {jeNarudzba ? (
+                      <T faint size={12.5} style={{ marginTop: 10 }}>
+                        Svako jelo se naručuje zasebno, pa zbroja nema.
+                      </T>
+                    ) : null}
+
+                    {imaDnevnik && imaZbroj ? (
+                      <Button
+                        title={obrokKey ? `Dodaj cijeli obrok u ${uObrok(OBROK_KEYS[obrokKey])}` : 'Dodaj cijeli obrok'}
+                        icon="plus"
+                        variant="soft"
+                        onPress={() => otvoriDodavanje(nazivOpcije(opcija), stavke.map(stavkaZaDodati))}
+                        style={{ marginTop: 14 }}
+                      />
+                    ) : null}
+                  </Card>
+                </FadeIn>
               );
             })}
           </>
         )}
 
-        <Text style={[TIP.mali, { marginTop: 24 }]}>Svaki meni sadrži kruh. Njegove kalorije nisu uračunate.</Text>
-        {jelovnik.dohvaceno !== null && greska === null && (
-          <Text style={[TIP.mali, { marginTop: 4 }]}>Osvježeno {fmtVrijeme(jelovnik.dohvaceno)}.</Text>
-        )}
-        <Dugme
-          naslov="Otvori web stranicu menze"
-          varijanta="sekundarno"
+        <T faint size={12.5} style={{ marginTop: 22 }}>
+          Svaki meni sadrži kruh. Njegove kalorije nisu uračunate.
+        </T>
+        {jelovnik.dohvaceno !== null && greska === null ? (
+          <T faint size={12.5} style={{ marginTop: 4 }}>
+            Osvježeno {fmtVrijeme(jelovnik.dohvaceno)}.
+          </T>
+        ) : null}
+        <Button
+          title="Otvori web stranicu menze"
+          icon="external"
+          variant="soft"
+          small
           onPress={() => Linking.openURL(URL_JELOVNIKA)}
           style={{ marginTop: 16 }}
         />
-        <Text style={[TIP.mali, { marginTop: 12 }]}>
+        <T faint size={12} style={{ marginTop: 12 }}>
           Jela prepoznajemo po nazivu s web stranice. Ako je nešto krivo prepoznato ili nedostaje, vjeruj stranici menze.
-        </Text>
-      </ScrollView>
+        </T>
+      </Screen>
 
       <DodajLadica
         visible={ladica !== null}
@@ -251,32 +329,3 @@ export function JelovnikEkran() {
     </View>
   );
 }
-
-function Makro({ naziv, v }: { naziv: string; v: string }) {
-  return (
-    <View style={{ flex: 1 }}>
-      <Text style={[TIP.vrijednost, { fontSize: 18, lineHeight: 24 }]}>{v}</Text>
-      <Text style={TIP.mali}>{naziv}</Text>
-    </View>
-  );
-}
-
-const s = StyleSheet.create({
-  sadrzaj: { paddingHorizontal: PAD, paddingTop: 8, paddingBottom: 32 },
-  greska: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.polje,
-    borderLeftWidth: 4,
-    borderLeftColor: STATUS.incomplete.color,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginTop: 14,
-  },
-  opcijaZaglavlje: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  makroi: { flexDirection: 'row', marginTop: 14 },
-  stavke: { marginTop: 14, backgroundColor: COLORS.surface2, borderRadius: 16, paddingHorizontal: 12 },
-  stavka: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4 },
-  stavkaCrta: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line },
-  stavkaGlavno: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
-  tocka: { width: 8, height: 8, borderRadius: 4, marginRight: 10 },
-});

@@ -26,12 +26,14 @@ export const POCETNO_STANJE: AppState = {
   goal: null,
   customFoods: [],
   entries: [],
+  haptics: true,
 };
 
 type Akcija =
   | { tip: 'ucitaj'; stanje: AppState }
   | { tip: 'mod'; mode: Mode }
   | { tip: 'cilj'; goal: number | null }
+  | { tip: 'vibracija'; ukljuceno: boolean }
   | { tip: 'novoJelo'; jelo: CustomFood }
   | { tip: 'obrisiJelo'; id: string }
   | { tip: 'dodajUnose'; unosi: Entry[] }
@@ -46,6 +48,8 @@ export function reducer(stanje: AppState, a: Akcija): AppState {
       return { ...stanje, mode: a.mode };
     case 'cilj':
       return { ...stanje, goal: a.goal };
+    case 'vibracija':
+      return { ...stanje, haptics: a.ukljuceno };
     case 'novoJelo':
       return { ...stanje, customFoods: [...stanje.customFoods, a.jelo] };
     case 'obrisiJelo':
@@ -127,7 +131,10 @@ export function ocisti(raw: unknown): AppState {
     }
   }
 
-  return { mode, goal, customFoods, entries };
+  // Vibracija je uključena dok je korisnik izričito ne isključi (i za stare spremljene podatke)
+  const haptics = r.haptics !== false;
+
+  return { mode, goal, customFoods, entries, haptics };
 }
 
 // ---- Context: jedno mjesto iz kojeg svi ekrani čitaju i mijenjaju podatke ----
@@ -137,6 +144,7 @@ type StoreValue = {
   state: AppState;
   postaviMod: (mode: Mode) => void;
   postaviCilj: (goal: number | null) => void;
+  postaviVibraciju: (ukljuceno: boolean) => void;
   dodajVlastitoJelo: (jelo: Omit<CustomFood, 'id'>) => CustomFood;
   obrisiVlastitoJelo: (id: string) => void;
   dodajUnose: (unosi: NoviUnos[]) => void;
@@ -179,6 +187,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const postaviMod = useCallback((mode: Mode) => dispatch({ tip: 'mod', mode }), []);
   const postaviCilj = useCallback((goal: number | null) => dispatch({ tip: 'cilj', goal }), []);
+  const postaviVibraciju = useCallback((ukljuceno: boolean) => dispatch({ tip: 'vibracija', ukljuceno }), []);
   const dodajVlastitoJelo = useCallback((jelo: Omit<CustomFood, 'id'>) => {
     const novo: CustomFood = { ...jelo, id: noviId() };
     dispatch({ tip: 'novoJelo', jelo: novo });
@@ -199,13 +208,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       state,
       postaviMod,
       postaviCilj,
+      postaviVibraciju,
       dodajVlastitoJelo,
       obrisiVlastitoJelo,
       dodajUnose,
       obrisiUnos,
       obrisiSveUnose,
     }),
-    [ucitano, state, postaviMod, postaviCilj, dodajVlastitoJelo, obrisiVlastitoJelo, dodajUnose, obrisiUnos, obrisiSveUnose]
+    [ucitano, state, postaviMod, postaviCilj, postaviVibraciju, dodajVlastitoJelo, obrisiVlastitoJelo, dodajUnose, obrisiUnos, obrisiSveUnose]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
