@@ -7,6 +7,7 @@ import {
   Dimensions,
   Easing,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   PressableProps,
@@ -362,6 +363,207 @@ export function Segmented<V extends string>({
     </View>
   );
 }
+
+// ---------- Padajući izbornik ----------
+
+export type DropdownOpcija<V extends string> = { value: V; label: string; sub?: string };
+
+/** Gumb koji ispod sebe otvara popis opcija (npr. odabir dana u jelovniku). */
+export function Dropdown<V extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  icon,
+  style,
+}: {
+  options: DropdownOpcija<V>[];
+  value: V;
+  onChange: (v: V) => void;
+  label: string; // što se bira, za čitače ekrana (npr. "Dan jelovnika")
+  icon?: IconName;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const haptika = useHaptika();
+  const insets = useSafeAreaInsets();
+  const okidac = useRef<React.ComponentRef<typeof View>>(null);
+  const zatvaranje = useRef(false);
+  const [polozaj, setPolozaj] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [prikaz] = useState(() => new Animated.Value(0)); // 0 = zatvoreno, 1 = otvoreno
+  const odabrana = options.find((o) => o.value === value) ?? options[0];
+
+  const vidljivost = useMemo(
+    () => prikaz.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
+    [prikaz]
+  );
+  const pomak = useMemo(() => prikaz.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] }), [prikaz]);
+  const skala = useMemo(() => prikaz.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }), [prikaz]);
+  const okret = useMemo(() => prikaz.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }), [prikaz]);
+
+  // Izbornik se otvara s malim oprugom, kao ladice
+  useEffect(() => {
+    if (!polozaj) return;
+    Animated.spring(prikaz, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 4 }).start();
+  }, [polozaj, prikaz]);
+
+  function otvori() {
+    if (polozaj || !okidac.current) return;
+    haptika('light');
+    okidac.current.measureInWindow((x, y, w, h) => {
+      prikaz.setValue(0);
+      setPolozaj({ x, y, w, h });
+    });
+  }
+
+  function zatvori(nakon?: () => void) {
+    if (zatvaranje.current) return;
+    zatvaranje.current = true;
+    Animated.timing(prikaz, { toValue: 0, duration: 130, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(
+      () => {
+        zatvaranje.current = false;
+        setPolozaj(null);
+        // Sadržaj se mijenja tek kad se izbornik zatvori, da animacija ne zapne
+        if (nakon) requestAnimationFrame(nakon);
+      }
+    );
+  }
+
+  function odaberi(v: V) {
+    haptika('select');
+    zatvori(v !== value ? () => onChange(v) : undefined);
+  }
+
+  const vrh = polozaj ? polozaj.y + polozaj.h + 6 : 0;
+  const maxVisina = Math.max(160, Dimensions.get('window').height - vrh - insets.bottom - 16);
+
+  return (
+    <>
+      <View ref={okidac} collapsable={false} style={style}>
+        <PressableScale
+          scaleTo={0.98}
+          onPress={otvori}
+          accessibilityRole="button"
+          accessibilityLabel={`${label}: ${odabrana?.label ?? ''}`}
+          accessibilityState={{ expanded: polozaj !== null }}
+          style={dd.okidac}>
+          {icon ? (
+            <View style={dd.ikona}>
+              <Icon name={icon} size={18} color={c.primary} />
+            </View>
+          ) : null}
+          <View style={{ flex: 1 }}>
+            <T weight="bold" size={15} numberOfLines={1}>
+              {odabrana?.label ?? ''}
+            </T>
+            {odabrana?.sub ? (
+              <T sub size={12.5} numberOfLines={1} style={{ marginTop: 1 }}>
+                {odabrana.sub}
+              </T>
+            ) : null}
+          </View>
+          <Animated.View style={{ transform: [{ rotate: okret }] }}>
+            <Icon name="chevronDown" size={18} color={c.sub} />
+          </Animated.View>
+        </PressableScale>
+      </View>
+
+      <Modal
+        visible={polozaj !== null}
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => zatvori()}>
+        <Animated.View style={[StyleSheet.absoluteFill, dd.pozadina, { opacity: vidljivost }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => zatvori()} accessibilityLabel="Zatvori izbornik" />
+        </Animated.View>
+        {polozaj ? (
+          <Animated.View
+            style={[
+              dd.popis,
+              {
+                top: vrh,
+                left: polozaj.x,
+                width: polozaj.w,
+                maxHeight: maxVisina,
+                opacity: vidljivost,
+                transformOrigin: 'top',
+                transform: [{ translateY: pomak }, { scale: skala }],
+              },
+            ]}>
+            <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+              {options.map((o) => {
+                const aktivna = o.value === value;
+                return (
+                  <Pressable
+                    key={o.value}
+                    onPress={() => odaberi(o.value)}
+                    accessibilityRole="menuitem"
+                    accessibilityState={{ selected: aktivna }}
+                    style={({ pressed }) => [
+                      dd.opcija,
+                      { backgroundColor: aktivna ? c.primarySoft : pressed ? c.border : 'transparent' },
+                    ]}>
+                    <View style={{ flex: 1 }}>
+                      <T weight={aktivna ? 'bold' : 'semibold'} size={15} numberOfLines={1}>
+                        {o.label}
+                      </T>
+                      {o.sub ? (
+                        <T sub size={12.5} numberOfLines={1} style={{ marginTop: 1 }}>
+                          {o.sub}
+                        </T>
+                      ) : null}
+                    </View>
+                    {aktivna ? <Icon name="check" size={18} color={c.primary} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Animated.View>
+        ) : null}
+      </Modal>
+    </>
+  );
+}
+
+const dd = StyleSheet.create({
+  okidac: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: c.card2,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingLeft: 10,
+    paddingRight: 14,
+  },
+  ikona: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: c.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pozadina: { backgroundColor: 'rgba(0,0,0,0.45)' },
+  popis: {
+    position: 'absolute',
+    backgroundColor: c.card2,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: 6,
+    overflow: 'hidden',
+  },
+  opcija: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+  },
+});
 
 // ---------- Naslovi, retci, sitnice ----------
 
