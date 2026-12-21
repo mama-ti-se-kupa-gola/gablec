@@ -1,13 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, RefreshControl, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, Pressable, RefreshControl, View } from 'react-native';
 
 import { DodajLadica } from './DodajLadica';
 import { Icon } from './Icon';
 import { StatusBadge } from './StatusBadge';
-import { Button, Card, Divider, FadeIn, IconButton, MiniStat, Screen, Segmented, T, useHaptika } from './kontrole';
-import { danas, formatDatum, relativniNaziv } from '../lib/datum';
+import {
+  Button,
+  Card,
+  Divider,
+  Dropdown,
+  DropdownOpcija,
+  FadeIn,
+  IconButton,
+  MiniStat,
+  Screen,
+  Segmented,
+  T,
+  useHaptika,
+} from './kontrole';
+import { danas, formatDatum, puniNazivDana, relativniNaziv, samoDatum } from '../lib/datum';
 import { uStavku } from '../lib/jela';
-import { Jelovnik, URL_JELOVNIKA, osvjezi, ucitajSpremljeno } from '../lib/jelovnik';
+import { Jelovnik, URL_JELOVNIKA, osvjezi } from '../lib/jelovnik';
 import { MenuDan, MenuObrokKey, MenuOpcija } from '../lib/jelovnik-parser';
 import { StavkaMenija, nadjiJelo, zbrojiOpciju } from '../lib/mapiranje';
 import { idi } from '../lib/nav';
@@ -15,7 +28,11 @@ import { useStore } from '../lib/store';
 import { COLORS as c, STATUS, fmtGrama, fmtKcal, nazivObroka, uObrok } from '../lib/theme';
 import { MealKey, Stavka } from '../lib/types';
 
-// Jelovnik menze (danas i sutra) s izračunatim kalorijama za svaki meni.
+// Jelovnik menze s izračunatim kalorijama za svaki meni.
+// Prikazuje samo ono što je na stranici menze u trenutku otvaranja aplikacije (bez povijesti).
+
+// Pri povratku u aplikaciju jelovnik se ponovno dohvaća ako je prošlo toliko vremena ili je novi dan
+const OSVJEZI_NAKON_MS = 10 * 60 * 1000;
 
 const OBROK_KEYS: Record<MenuObrokKey, MealKey> = { dorucak: 'dorucak', rucak: 'rucak', vecera: 'vecera' };
 
@@ -26,6 +43,13 @@ function zadaniDan(dani: MenuDan[]): string | null {
   if (danasnji) return danasnji.datum;
   const buduci = dani.find((d) => d.datum > t);
   return (buduci ?? dani[dani.length - 1]).datum;
+}
+
+// "Danas" / "Sutra" / "Jučer" s datumom ispod, a ostali dani punim imenom ("Srijeda")
+function opcijaDana(iso: string): DropdownOpcija<string> {
+  const rel = relativniNaziv(iso);
+  if (rel !== formatDatum(iso)) return { value: iso, label: rel, sub: formatDatum(iso) };
+  return { value: iso, label: puniNazivDana(iso), sub: samoDatum(iso) };
 }
 
 function nazivOpcije(o: MenuOpcija): string {
@@ -52,25 +76,36 @@ export function JelovnikEkran() {
   const [odabraniObrok, setOdabraniObrok] = useState<MenuObrokKey | null>(null);
   const [ladica, setLadica] = useState<{ naslov: string; stavke: Stavka[] } | null>(null);
 
-  const osvjeziSve = useCallback(async () => {
-    setUcitava(true);
-    const r = await osvjezi();
-    setJelovnik({ dani: r.dani, dohvaceno: r.dohvaceno });
-    setGreska(r.greska);
-    setUcitava(false);
+  const zadnjiDohvat = useRef<{ kad: number; dan: string } | null>(null);
+
+  // Uvijek se prikazuje svježe stanje stranice. Spremljena stranica koristi se samo kad nema interneta.
+  const dohvati = useCallback(() => {
+    zadnjiDohvat.current = { kad: Date.now(), dan: danas() };
+    osvjezi().then((r) => {
+      setJelovnik({ dani: r.dani, dohvaceno: r.dohvaceno });
+      setGreska(r.greska);
+      setUcitava(false);
+    });
   }, []);
 
-  // Prvo odmah prikaži spremljeno (radi i bez interneta), pa osvježi s weba
+  const osvjeziSve = useCallback(() => {
+    setUcitava(true);
+    dohvati();
+  }, [dohvati]);
+
+  // Dohvat pri otvaranju aplikacije
   useEffect(() => {
-    let aktivno = true;
-    (async () => {
-      const spremljeno = await ucitajSpremljeno();
-      if (aktivno) setJelovnik(spremljeno);
-      await osvjeziSve();
-    })();
-    return () => {
-      aktivno = false;
-    };
+    dohvati();
+  }, [dohvati]);
+
+  // I pri povratku u aplikaciju, ako je prošlo neko vrijeme ili je u međuvremenu počeo novi dan
+  useEffect(() => {
+    const pretplata = AppState.addEventListener('change', (stanje) => {
+      if (stanje !== 'active') return;
+      const z = zadnjiDohvat.current;
+      if (z === null || z.dan !== danas() || Date.now() - z.kad > OSVJEZI_NAKON_MS) osvjeziSve();
+    });
+    return () => pretplata.remove();
   }, [osvjeziSve]);
 
   // Koji dan i obrok se prikazuje
@@ -135,7 +170,7 @@ export function JelovnikEkran() {
               <T weight="semibold" size={14.5}>
                 {greska}
               </T>
-              {jelovnik.dohvaceno !== null ? (
+              {jelovnik.dohvaceno !== null && jelovnik.dani.length > 0 ? (
                 <T sub size={13} style={{ marginTop: 4 }}>
                   Prikazujem spremljeni jelovnik od {fmtVrijeme(jelovnik.dohvaceno)}.
                 </T>
@@ -168,16 +203,14 @@ export function JelovnikEkran() {
           </Card>
         ) : (
           <>
-            <Segmented
+            <Dropdown
               style={{ marginTop: 8 }}
-              options={jelovnik.dani.map((d) => ({ value: d.datum, label: relativniNaziv(d.datum) }))}
+              label="Dan jelovnika"
+              icon="calendar"
+              options={jelovnik.dani.map((d) => opcijaDana(d.datum))}
               value={dan.datum}
               onChange={setOdabraniDan}
-              odgodi
             />
-            <T faint weight="semibold" size={12.5} style={{ marginTop: 8, marginLeft: 4 }}>
-              {formatDatum(dan.datum)}
-            </T>
 
             {obrokKey !== null ? (
               <Segmented

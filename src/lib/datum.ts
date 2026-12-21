@@ -35,3 +35,16 @@ export function relativniNaziv(iso: string): string {
   if (iso === pomakni(t, 1)) return 'Sutra';
   return formatDatum(iso);
 }
+
+const PUNI_DANI = ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'];
+
+// "Srijeda"
+export function puniNazivDana(iso: string): string {
+  return PUNI_DANI[izIso(iso).getDay()];
+}
+
+// "23.12.2026."
+export function samoDatum(iso: string): string {
+  const d = izIso(iso);
+  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}.`;
+}
