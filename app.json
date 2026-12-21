@@ -2,7 +2,7 @@
   "expo": {
     "name": "Gablec",
     "slug": "m-cal",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "gablec",
@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "hr.mcal.app"
+      "package": "hr.mcal.app",
+      "versionCode": 2
     },
     "web": {
       "output": "server",
